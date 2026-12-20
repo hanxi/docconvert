@@ -8,6 +8,7 @@ import (
 	"encoding/xml"
 	"errors"
 	"fmt"
+	"image/color"
 	"io"
 	"slices"
 	"strconv"
@@ -587,6 +588,7 @@ type sheetPrintData struct {
 	legacyBandFontSize float64
 	cellFormats        map[int]biff.CellFormat
 	cellColors         map[int][3]uint8
+	cellFills          map[int]color.NRGBA
 	drawingID          string
 	printerSettingsID  string
 	printerPaper       *int
@@ -636,6 +638,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 		data.rowHeights = make(map[int]float64)
 		data.cellFormats = make(map[int]biff.CellFormat)
 		data.cellColors = make(map[int][3]uint8)
+		data.cellFills = make(map[int]color.NRGBA)
 		data.formulaCells = make(map[int]bool)
 		data.richCells = make(map[int]xlsxRichCell)
 	}
@@ -783,15 +786,18 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 			if err := decoder.DecodeElement(&cell, &start); err != nil {
 				return data, err
 			}
-			if cell.Address == "" || (cell.Value == nil && cell.Formula == nil && cell.Inline == nil) {
+			hasContent := cell.Value != nil || cell.Formula != nil || cell.Inline != nil
+			if cell.Address == "" || (!hasContent && (!data.xlsx || cell.Style == nil)) {
 				continue
 			}
 			col, row, err := excelize.CellNameToCoordinates(cell.Address)
 			if err != nil {
 				return data, err
 			}
-			data.cols, data.rows = max(data.cols, col), max(data.rows, row)
 			index := col + excelize.MaxColumns*(row-1)
+			if hasContent {
+				data.cols, data.rows = max(data.cols, col), max(data.rows, row)
+			}
 			if cell.Formula != nil && (cell.Value == nil || (*cell.Value == "" && cell.Type != "str")) {
 				data.missing[index] = true
 			}
@@ -809,6 +815,12 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				if err != nil {
 					return data, err
 				}
+				if format.fill.A != 0 {
+					data.cellFills[index] = format.fill
+				}
+				if !hasContent {
+					continue
+				}
 				data.cellFormats[index] = format.layout
 				if format.color != ([3]uint8{}) {
 					data.cellColors[index] = format.color
@@ -824,6 +836,10 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 					if cell.Inline != nil && len(cell.Inline.Runs) > 0 {
 						data.richCells[index] = xlsxRichCell{runs: cell.Inline.Runs, font: format.font}
 					}
+				}
+				if f := format.font; len(data.richCells[index].runs) == 0 && f != nil &&
+					(f.Bold || f.Italic || f.Strike || (f.Underline != "" && f.Underline != "none")) {
+					data.richCells[index] = xlsxRichCell{font: f}
 				}
 			}
 		case "rowBreaks":

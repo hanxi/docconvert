@@ -3,6 +3,7 @@ package docconvert
 import (
 	"cmp"
 	"fmt"
+	"image/color"
 	"math"
 	"slices"
 	"strings"
@@ -216,6 +217,7 @@ type sheetPlacedCell struct {
 	alignment                 biff.HorizontalAlignment
 	fontSize                  float64
 	foreground                [3]uint8
+	fill                      color.NRGBA
 	leftOutside, rightOutside float64
 	centerAcross              bool
 }
@@ -421,10 +423,11 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 			}
 			format, known := sheet.metadata.cellFormats[index]
 			placement.foreground = sheet.metadata.cellColors[index]
+			placement.fill = sheet.metadata.cellFills[index]
 			placement.wrap = format.Wrap
 			wrapWidth := width - 4*sheet.scale
 			var textHeight float64
-			if rich := sheet.metadata.richCells[index]; len(rich.runs) > 0 && value != "" {
+			if rich, styled := sheet.metadata.richCells[index]; styled && value != "" {
 				richWidth := max(1, wrapWidth)
 				if !format.Wrap {
 					richWidth = math.Inf(1)
@@ -679,6 +682,17 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 	sheet.l.pdf.SetLineWidth(.25)
 	pane := sheet.panes[paneIndex]
 	row, heights := block.row, block.heights
+	for _, cell := range block.panes[paneIndex].cells {
+		if cell.fill.A == 0 {
+			continue
+		}
+		x := pane.xs[cell.r.left-pane.area.left]
+		right := pane.xs[cell.r.right-pane.area.left+1]
+		y := sheet.l.y + heights[cell.r.top-row]
+		height := heights[cell.r.bottom-row+1] - heights[cell.r.top-row]
+		sheet.l.pdf.SetFillColor(cell.fill.R, cell.fill.G, cell.fill.B)
+		sheet.l.pdf.RectFromUpperLeftWithStyle(x, y, right-x, height, "F")
+	}
 	for _, cell := range block.panes[paneIndex].cells {
 		x := pane.xs[cell.r.left-pane.area.left]
 		right := pane.xs[cell.r.right-pane.area.left+1]

@@ -33,7 +33,10 @@ func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 	if err := book.SetCellValue("Sheet1", "A4", "Cell color"); err != nil {
 		t.Fatal(err)
 	}
-	style, err := book.NewStyle(&excelize.Style{Font: &excelize.Font{Color: "008000"}})
+	style, err := book.NewStyle(&excelize.Style{
+		Font: &excelize.Font{Color: "008000", Bold: true, Size: 11},
+		Fill: excelize.Fill{Type: "pattern", Pattern: 1, Color: []string{"FFFF00"}},
+	})
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -72,7 +75,7 @@ func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 		"Small":       {"DejaVuSans-Oblique", 8, [3]uint8{0, 112, 192}},
 		"Plain":       {"", 0, [3]uint8{0, 0, 0}},
 		"Inline":      {"DejaVuSansMono", 12, [3]uint8{0, 112, 0}},
-		"Cell color":  {"", 0, [3]uint8{0, 128, 0}},
+		"Cell color":  {"DejaVuSans-Bold", 11, [3]uint8{0, 128, 0}},
 		"After color": {"", 0, [3]uint8{0, 0, 0}},
 	}
 	matchColor := func(p displaylist.Paint, rgb [3]uint8) bool {
@@ -84,10 +87,14 @@ func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 		return true
 	}
 	var paths int
+	var yellowFill bool
 	baseline := make(map[string]float64)
 	for _, item := range list.Items {
 		switch run := item.(type) {
 		case *displaylist.Path:
+			if run.Fill != nil && matchColor(*run.Fill, [3]uint8{255, 255, 0}) {
+				yellowFill = true
+			}
 			if run.Stroke != nil && (matchColor(*run.Stroke, [3]uint8{192, 0, 0}) || matchColor(*run.Stroke, [3]uint8{0, 112, 0})) {
 				paths++
 			}
@@ -110,6 +117,9 @@ func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 			}
 			delete(want, label)
 		}
+	}
+	if !yellowFill {
+		t.Error("missing yellow cell fill")
 	}
 	if len(want) != 0 || paths != 2 {
 		t.Fatalf("missing text or vector decorations: %v, %d paths", want, paths)

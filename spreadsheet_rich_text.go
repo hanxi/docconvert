@@ -156,6 +156,9 @@ func (run xlsxRichRun) foreground(book *excelize.File, font *excelize.Font) colo
 }
 
 func (sheet *sheetPagination) measureXLSXRichText(cell xlsxRichCell, original string, width float64) ([]wordRunLine, float64, error) {
+	if len(cell.runs) == 0 {
+		cell.runs = []xlsxRichRun{{Text: original}}
+	}
 	// Excelize already reads the displayed text, including escaped OOXML
 	// characters. Keep that text through the ordinary path if the run text
 	// cannot be matched without changing the decoded value.
