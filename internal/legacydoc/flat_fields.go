@@ -6,7 +6,7 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/hanxi/cups-web/docconvert/internal/officeart/winmetafile"
+	"github.com/hanxi/docconvert/internal/officeart/winmetafile"
 	"golang.org/x/text/encoding/charmap"
 )
 

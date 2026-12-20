@@ -3,7 +3,7 @@ package legacydoc
 import (
 	"fmt"
 
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/officeart"
 )
 
 const opaqueWordFill = 65536

@@ -8,7 +8,7 @@ import (
 	"unicode"
 	"unicode/utf16"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/legacyppt"
 )
 
 const wordListLevels = 9

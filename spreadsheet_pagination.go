@@ -7,11 +7,11 @@ import (
 	"slices"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls/biff"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/legacyxls"
+	"github.com/hanxi/docconvert/internal/legacyxls/biff"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"github.com/signintech/gopdf"
 	"github.com/xuri/excelize/v2"
 )

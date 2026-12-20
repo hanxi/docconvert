@@ -11,7 +11,7 @@ import (
 )
 
 func TestDOCXSymbolFallbackRemainsSearchable(t *testing.T) {
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}

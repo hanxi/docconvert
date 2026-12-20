@@ -7,8 +7,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/officeart"
 	"github.com/signintech/gopdf"
 )
 

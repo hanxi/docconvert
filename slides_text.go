@@ -8,9 +8,9 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"golang.org/x/image/font"
 	"golang.org/x/image/math/fixed"
 )

@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func ppt4Arc(frame []byte, order binary.ByteOrder, filled bool) []slidegeom.Path {

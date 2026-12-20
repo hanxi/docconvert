@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf16"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 )
 
 // readChartDateFormat reads the category-axis CrtMlFrt chain, including

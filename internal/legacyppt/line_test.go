@@ -6,7 +6,7 @@ import (
 	"slices"
 	"testing"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func TestOfficeArtVectorLineProperties(t *testing.T) {

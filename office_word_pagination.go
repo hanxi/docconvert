@@ -1,6 +1,6 @@
 package docconvert
 
-import "github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+import "github.com/hanxi/docconvert/internal/legacydoc"
 
 func (l *layout) measureWordBodyLines(block legacydoc.Block, width float64) ([]wordRunLine, []float64, error) {
 	size, _ := wordBodyMetrics(block)

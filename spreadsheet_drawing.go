@@ -7,8 +7,8 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"github.com/xuri/excelize/v2"
 )
 

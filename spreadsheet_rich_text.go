@@ -10,8 +10,8 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls/biff"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacyxls/biff"
 	"github.com/xuri/excelize/v2"
 )
 

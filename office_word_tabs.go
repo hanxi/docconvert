@@ -4,7 +4,7 @@ import (
 	"math"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 )
 
 type wordTabField struct {

@@ -4,7 +4,7 @@ import (
 	"encoding/binary"
 	"math/bits"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func ppt4ShapeShadows(frame, format []byte, order binary.ByteOrder, version uint32, palette []byte, style ShapeStyle) []ShapeShadow {

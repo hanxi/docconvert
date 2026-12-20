@@ -3,9 +3,9 @@ package legacyxls
 import (
 	"fmt"
 
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 // Shape is anchored to cells or positioned in the coordinate space of a group.

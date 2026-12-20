@@ -35,7 +35,7 @@ import (
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/extraction"
-	"github.com/hanxi/cups-web/docconvert/internal/officebinary"
+	"github.com/hanxi/docconvert/internal/officebinary"
 	"golang.org/x/text/encoding/charmap"
 )
 

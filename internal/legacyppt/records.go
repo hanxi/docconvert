@@ -27,8 +27,8 @@ import (
 	"unicode/utf16"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/extraction"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 // Record types this reader looks at.

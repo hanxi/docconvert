@@ -1,0 +1,20 @@
+# docconvert
+
+[简体中文](README.md) · English · [Developer guide](AGENTS.en.md)
+
+docconvert is a document conversion library for native Go and browser WebAssembly, used by [CUPS Web](https://github.com/hanxi/cups-web). It converts DOC, DOCX, XLS, XLSX, PPT, PPTX, OFD, text, and images to PDF. It also provides PDF repair, scaling, imposition, and watermarking.
+
+## Use and build
+
+Go 1.26.1 or later is required. To use the library, run `go get github.com/hanxi/docconvert` and import `github.com/hanxi/docconvert`.
+
+```sh
+go test ./...
+GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm
+```
+
+For browsers, use `wasm_exec.js` from the `lib/wasm/` directory of the Go toolchain used for the build. The `cmd/check-parity` tool compares native Go output with output from a browser worker. Pass the worker path with `-worker` and the directory containing the WASM, Go runtime, and fonts with `-assets`.
+
+## License
+
+This project uses the [MIT license](LICENSE). Third-party assets ship with their own licenses. [Office and OFD fixtures](testdata/office/SOURCES.md) · [Legacy Office fixtures](testdata/legacy/SOURCES.md) · [Test font license](testdata/fonts/NotoSansSC-OFL.txt)

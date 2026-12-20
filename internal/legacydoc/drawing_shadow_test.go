@@ -5,8 +5,8 @@ import (
 	"reflect"
 	"testing"
 
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func TestWordDrawingOffsetShadowProperties(t *testing.T) {

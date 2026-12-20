@@ -6,7 +6,7 @@ import (
 	"image/color"
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 )
 
 func (l *layout) applyWordPictureEffects(img localImage, effects legacydoc.PictureEffects) (localImage, error) {

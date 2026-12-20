@@ -1,4 +1,4 @@
-module github.com/hanxi/cups-web/docconvert
+module github.com/hanxi/docconvert
 
 go 1.26.1
 

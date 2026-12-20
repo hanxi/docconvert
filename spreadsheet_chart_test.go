@@ -13,7 +13,7 @@ import (
 
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

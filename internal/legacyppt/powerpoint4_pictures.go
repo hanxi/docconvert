@@ -4,7 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/officeart"
 )
 
 func ppt4PictureReader(ctx context.Context, table []byte, zone func(uint32) []byte, order binary.ByteOrder, version uint32) func(uint16) officeart.Picture {

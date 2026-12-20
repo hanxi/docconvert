@@ -18,8 +18,8 @@ import (
 	"unicode"
 	"unicode/utf8"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/officeart"
 	"github.com/signintech/gopdf"
 	_ "golang.org/x/image/bmp"
 	"golang.org/x/image/font/sfnt"

@@ -22,7 +22,7 @@ import (
 	"github.com/go-fonts/dejavu/dejavusansboldoblique"
 	"github.com/go-fonts/dejavu/dejavusansmono"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/signintech/gopdf"
 	"golang.org/x/image/font/sfnt"
 )

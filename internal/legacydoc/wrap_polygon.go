@@ -5,7 +5,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 const maxWrapPolygonPoints = 512

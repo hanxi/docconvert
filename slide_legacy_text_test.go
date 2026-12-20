@@ -11,8 +11,8 @@ import (
 
 	"github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
@@ -22,7 +22,7 @@ func TestLegacySlideKeepsItalicWithUnmappedFont(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}

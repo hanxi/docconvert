@@ -8,7 +8,7 @@ import (
 	"strings"
 	"unicode"
 
-	"github.com/hanxi/cups-web/docconvert/internal/officeart/winmetafile"
+	"github.com/hanxi/docconvert/internal/officeart/winmetafile"
 )
 
 // TextBox has local coordinates in points.

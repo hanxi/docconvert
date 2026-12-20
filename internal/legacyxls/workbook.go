@@ -12,10 +12,10 @@ import (
 	"unicode/utf16"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls/biff"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/officebinary"
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/legacyxls/biff"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/officebinary"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"github.com/xuri/excelize/v2"
 )
 

@@ -6,8 +6,8 @@ import (
 	"strings"
 	"time"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls/biff"
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/legacyxls/biff"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"github.com/xuri/excelize/v2"
 )
 

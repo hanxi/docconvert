@@ -5,7 +5,7 @@ import (
 	"os"
 	"testing"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func TestPowerPoint34ReadsDropShadowOffsets(t *testing.T) {

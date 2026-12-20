@@ -8,7 +8,7 @@ import (
 	"strconv"
 	"unicode/utf16"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 )
 
 const (

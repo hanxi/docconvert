@@ -4,7 +4,7 @@ import (
 	"math"
 	"strconv"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"github.com/signintech/gopdf"
 )
 

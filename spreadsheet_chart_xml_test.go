@@ -6,7 +6,7 @@ import (
 	"testing"
 
 	pdf "github.com/F31/go-pdf"
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/image/font/gofont/goregular"
 )

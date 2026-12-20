@@ -1,6 +1,6 @@
 package docconvert
 
-import "github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+import "github.com/hanxi/docconvert/internal/sheetplot"
 
 func stackedChartValues(source []sheetplot.ChartValue, count int, empty string) []sheetplot.ChartValue {
 	switch empty {

@@ -13,7 +13,7 @@ import (
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
 	subsetfont "github.com/gpdf-dev/gpdf/pdf/font"
-	"github.com/hanxi/cups-web/docconvert/internal/pdfcmap"
+	"github.com/hanxi/docconvert/internal/pdfcmap"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"golang.org/x/image/font"

@@ -3,7 +3,7 @@ package docconvert
 import (
 	"fmt"
 
-	"github.com/hanxi/cups-web/docconvert/internal/pdfcmap"
+	"github.com/hanxi/docconvert/internal/pdfcmap"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/model"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 )

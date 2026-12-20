@@ -3,7 +3,7 @@ package docconvert
 import (
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/legacyppt"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
 	"golang.org/x/image/math/fixed"

@@ -7,7 +7,7 @@ import (
 	"sort"
 	"strconv"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"github.com/xuri/excelize/v2"
 )
 

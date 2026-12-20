@@ -8,7 +8,7 @@ import (
 	"testing"
 
 	pdf "github.com/F31/go-pdf"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/officeart"
 	"github.com/signintech/gopdf"
 	"golang.org/x/image/font/gofont/goregular"
 )

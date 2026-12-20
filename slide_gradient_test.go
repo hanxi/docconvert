@@ -10,8 +10,8 @@ import (
 
 	"github.com/F31/go-pdf"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb/cfbtest"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

@@ -3,8 +3,8 @@ package docconvert
 import (
 	"fmt"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"github.com/pdfcpu/pdfcpu/pkg/pdfcpu/types"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"

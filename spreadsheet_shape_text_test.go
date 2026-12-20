@@ -8,8 +8,8 @@ import (
 
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/legacyxls"
+	"github.com/hanxi/docconvert/internal/officeart"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

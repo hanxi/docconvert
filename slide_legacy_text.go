@@ -6,9 +6,9 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 type legacySlideTextLine struct {

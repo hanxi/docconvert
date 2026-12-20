@@ -5,7 +5,7 @@ import (
 	"image/color"
 	"testing"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 )
 
 func TestWordRasterPictureEffectsPreserveAlphaAndOriginalImage(t *testing.T) {

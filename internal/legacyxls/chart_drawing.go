@@ -4,8 +4,8 @@ import (
 	"errors"
 	"fmt"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 type excelDrawing struct {

@@ -16,7 +16,7 @@ import (
 	"time"
 
 	pdf "github.com/F31/go-pdf"
-	"github.com/hanxi/cups-web/docconvert"
+	"github.com/hanxi/docconvert"
 )
 
 //go:embed worker.cjs
@@ -24,16 +24,16 @@ var workerHarness string
 
 func main() {
 	var opts options
-	flag.StringVar(&opts.worker, "worker", "../frontend/public/docconvert-worker.js", "production worker script")
-	flag.StringVar(&opts.assets, "assets", "../frontend/public/docconvert", "directory with the WASM, runtime and Noto Sans SC assets")
+	flag.StringVar(&opts.worker, "worker", "", "production worker script")
+	flag.StringVar(&opts.assets, "assets", "", "directory with the WASM, runtime and Noto Sans SC assets")
 	flag.StringVar(&opts.referenceDir, "reference-dir", "", "compare against reference PDFs named <source filename>.pdf")
 	flag.BoolVar(&opts.requireReferenceMatch, "require-reference-match", false, "fail if a reference differs in page count, size, text or rendered pixels")
 	flag.StringVar(&opts.renderDir, "render-dir", "", "save 72 DPI PNGs for reference and Go pages in this directory")
 	flag.StringVar(&opts.watermark, "watermark-text", "", "apply this text to each PDF input before comparison")
 	flag.StringVar(&opts.pdfPrepare, "pdf-prepare", "", "apply repair, repair-fonts, or image preparation to PDF inputs")
 	flag.Parse()
-	if flag.NArg() == 0 {
-		fmt.Fprintln(os.Stderr, "usage: check-parity [flags] document...")
+	if opts.worker == "" || opts.assets == "" || flag.NArg() == 0 {
+		fmt.Fprintln(os.Stderr, "usage: check-parity -worker WORKER -assets DIR [flags] document...")
 		flag.PrintDefaults()
 		os.Exit(2)
 	}

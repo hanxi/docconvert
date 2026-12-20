@@ -12,7 +12,7 @@ import (
 	"unicode"
 
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/officeart"
 )
 
 var ErrUnsupportedLayout = errors.New("unsupported legacy Word print feature")

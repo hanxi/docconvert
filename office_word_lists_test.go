@@ -5,7 +5,7 @@ import (
 	"strings"
 	"testing"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

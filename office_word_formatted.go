@@ -5,7 +5,7 @@ import (
 	"strings"
 	"unicode/utf8"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 )
 
 func (l *layout) prepareWordRuns(block legacydoc.Block, size float64, replace func(string) (string, error)) (wordRunText, error) {

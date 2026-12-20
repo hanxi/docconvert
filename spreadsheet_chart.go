@@ -6,8 +6,8 @@ import (
 	"strconv"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls"
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/legacyxls"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 	"github.com/signintech/gopdf"
 )
 

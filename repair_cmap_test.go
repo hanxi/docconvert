@@ -171,7 +171,7 @@ func TestRepairPDFRefusesMissingVerticalPunctuationOutline(t *testing.T) {
 }
 
 func TestRepairPDFEmbedsVerticalPunctuationSubstitution(t *testing.T) {
-	replacement, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	replacement, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if errors.Is(err, os.ErrNotExist) {
 		t.Skip("repository application font is unavailable")
 	}

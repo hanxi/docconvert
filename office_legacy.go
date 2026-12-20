@@ -10,10 +10,10 @@ import (
 
 	"github.com/signintech/gopdf"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func (c *OfficeConverter) convertLegacyDocument(ctx context.Context, data []byte, dst io.Writer, format, filename string) ([]OfficeWarning, error) {

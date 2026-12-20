@@ -8,11 +8,11 @@ import (
 
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 )
 
 func TestLegacyWordEmbedsSubstitutionAndKeepsCJKSearchable(t *testing.T) {
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}

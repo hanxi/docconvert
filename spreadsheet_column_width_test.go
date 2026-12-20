@@ -9,7 +9,7 @@ import (
 
 	"github.com/F31/go-pdf"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb/cfbtest"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls"
+	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/image/font/gofont/goregular"
 )

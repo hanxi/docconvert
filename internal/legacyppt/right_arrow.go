@@ -1,6 +1,6 @@
 package legacyppt
 
-import "github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+import "github.com/hanxi/docconvert/internal/slidegeom"
 
 func (s shape) adjustment(index int, fallback int32) int32 {
 	if s.adjustmentPresent[index] {

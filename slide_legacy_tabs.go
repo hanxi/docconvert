@@ -5,7 +5,7 @@ import (
 	"sort"
 	"strings"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/legacyppt"
 )
 
 type slideTabs struct {

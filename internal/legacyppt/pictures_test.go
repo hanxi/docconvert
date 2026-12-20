@@ -6,7 +6,7 @@ import (
 	"errors"
 	"testing"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func TestEmbeddedObjectUsesCachedPrintPicture(t *testing.T) {

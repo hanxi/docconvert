@@ -12,7 +12,7 @@ import (
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb/cfbtest"
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

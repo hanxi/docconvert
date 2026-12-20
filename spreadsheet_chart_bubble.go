@@ -3,7 +3,7 @@ package docconvert
 import (
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 )
 
 func chartBubbleBounds(chart sheetplot.Chart) (chartRect, float64) {

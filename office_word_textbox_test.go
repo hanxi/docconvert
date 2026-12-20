@@ -13,9 +13,9 @@ import (
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
 	"github.com/HoLu-Labs/fuzzy_dirstat/pagination/cfb/cfbtest"
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"golang.org/x/image/font/gofont/goregular"
 )
 

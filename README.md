@@ -1,0 +1,20 @@
+# docconvert
+
+简体中文 · [English](README.en.md) · [开发指南](AGENTS.md)
+
+docconvert 是用于 Go 服务端和浏览器 WebAssembly 的文档转换库，由 [CUPS Web](https://github.com/hanxi/cups-web) 使用。它将 DOC、DOCX、XLS、XLSX、PPT、PPTX、OFD、文本和图像转换为 PDF，并提供 PDF 修复、缩放、拼版和水印功能。
+
+## 使用与构建
+
+需要 Go 1.26.1 或更新版本。Go 项目可通过 `go get github.com/hanxi/docconvert` 添加依赖，并导入 `github.com/hanxi/docconvert`。
+
+```sh
+go test ./...
+GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm
+```
+
+浏览器需要配套的 `wasm_exec.js`，请从用于构建的 Go 工具链的 `lib/wasm/` 目录获取。`cmd/check-parity` 可对照原生 Go 与实际浏览器 worker 的转换输出。运行时用 `-worker` 指定 worker，`-assets` 指定 WASM、Go 运行时和字体所在目录。
+
+## 许可
+
+项目使用 [MIT 许可证](LICENSE)。第三方资产的许可证随文件提供。[Office 和 OFD 样本](testdata/office/SOURCES.md) · [旧版 Office 样本](testdata/legacy/SOURCES.md) · [测试字体许可证](testdata/fonts/NotoSansSC-OFL.txt)

@@ -4,7 +4,7 @@ import (
 	"fmt"
 	"math"
 
-	"github.com/hanxi/cups-web/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/sheetplot"
 )
 
 func makeLogChartScale(axis sheetplot.ChartAxis, low, high float64, autoIntervals int) (chartScale, error) {

@@ -3,8 +3,8 @@ package docconvert
 import (
 	"slices"
 
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"github.com/signintech/gopdf"
 )
 

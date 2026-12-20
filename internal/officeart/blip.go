@@ -11,7 +11,7 @@ import (
 
 	"github.com/LaPingvino/inquire/canvas"
 	"github.com/LaPingvino/inquire/metafile"
-	"github.com/hanxi/cups-web/docconvert/internal/officeart/winmetafile"
+	"github.com/hanxi/docconvert/internal/officeart/winmetafile"
 )
 
 var ErrUnsupportedImage = errors.New("unsupported OfficeArt image")

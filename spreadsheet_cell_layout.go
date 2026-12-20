@@ -1,7 +1,7 @@
 package docconvert
 
 import (
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls/biff"
+	"github.com/hanxi/docconvert/internal/legacyxls/biff"
 	"github.com/xuri/excelize/v2"
 )
 

@@ -5,7 +5,7 @@ import (
 	"math"
 	"math/bits"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 func ppt4Stroke(frame []byte, order binary.ByteOrder, version uint32, palette []byte) (ShapeStyle, bool) {

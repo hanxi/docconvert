@@ -10,7 +10,7 @@ import (
 
 	"github.com/go-fonts/dejavu/dejavusansbold"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
-	"github.com/hanxi/cups-web/docconvert"
+	"github.com/hanxi/docconvert"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
 

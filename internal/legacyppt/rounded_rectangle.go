@@ -1,6 +1,6 @@
 package legacyppt
 
-import "github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+import "github.com/hanxi/docconvert/internal/slidegeom"
 
 func (s shape) cornerRadius() float64 {
 	// OfficeArt measures the adjustment on a 21600-unit square. Use the

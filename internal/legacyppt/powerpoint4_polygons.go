@@ -3,7 +3,7 @@ package legacyppt
 import (
 	"encoding/binary"
 
-	"github.com/hanxi/cups-web/docconvert/internal/slidegeom"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 )
 
 // ppt4PolygonStream advances in frame order, including invisible frames and

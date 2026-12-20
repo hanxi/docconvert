@@ -1,6 +1,6 @@
 package docconvert
 
-import "github.com/hanxi/cups-web/docconvert/internal/legacydoc"
+import "github.com/hanxi/docconvert/internal/legacydoc"
 
 func (l *layout) drawWordRule(rule legacydoc.ParagraphRule, left, y, width, leftIndent, rightIndent float64, bottom bool) {
 	if rule.Width == 0 || leftIndent+rightIndent >= width {

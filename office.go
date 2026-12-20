@@ -11,7 +11,7 @@ import (
 	"sync"
 
 	"github.com/go-fonts/dejavu/dejavusans"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyxls"
+	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/signintech/gopdf"
 )
 

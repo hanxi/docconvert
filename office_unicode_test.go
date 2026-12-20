@@ -7,12 +7,12 @@ import (
 	"testing"
 
 	pdf "github.com/F31/go-pdf"
-	"github.com/hanxi/cups-web/docconvert/internal/legacydoc"
-	"github.com/hanxi/cups-web/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacyppt"
 )
 
 func TestOfficePDFSupplementaryIdeographRemainsSearchable(t *testing.T) {
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -48,7 +48,7 @@ func TestOfficePDFSupplementaryIdeographRemainsSearchable(t *testing.T) {
 }
 
 func TestPPTXGothicFallbackKeepsMixedTextSearchable(t *testing.T) {
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -91,7 +91,7 @@ func TestPPTXGothicFallbackKeepsMixedTextSearchable(t *testing.T) {
 }
 
 func TestLegacyPPTFallbackGlyphRemainsSearchable(t *testing.T) {
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -152,7 +152,7 @@ func TestLegacyPPTFallbackGlyphRemainsSearchable(t *testing.T) {
 }
 
 func TestOfficeRunFallbackGlyphRemainsSearchable(t *testing.T) {
-	font, err := os.ReadFile("../cmd/server/assets/fonts/NotoSansSC.ttf")
+	font, err := os.ReadFile("testdata/fonts/NotoSansSC.ttf")
 	if err != nil {
 		t.Fatal(err)
 	}
