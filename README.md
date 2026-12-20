@@ -4,6 +4,8 @@
 
 docconvert 是用于 Go 服务端和浏览器 WebAssembly 的文档转换库，由 [CUPS Web](https://github.com/hanxi/cups-web) 使用。它将 DOC、DOCX、XLS、XLSX、PPT、PPTX、OFD、文本和图像转换为 PDF，并提供 PDF 修复、缩放、拼版和水印功能。
 
+参见[格式兼容性与已知限制](docs/format-compatibility.md)和[转换回归与参考 PDF](docs/conversion-regression.md)。
+
 ## 使用与构建
 
 需要 Go 1.26.1 或更新版本。Go 项目可通过 `go get github.com/hanxi/docconvert` 添加依赖，并导入 `github.com/hanxi/docconvert`。
