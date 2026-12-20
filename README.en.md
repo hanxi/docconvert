@@ -1,6 +1,6 @@
 # docconvert
 
-[简体中文](README.md) · English · [Developer guide](AGENTS.en.md)
+[简体中文](README.md) · English · [Developer guide (Chinese)](AGENTS.md)
 
 docconvert is a document conversion library for native Go and browser WebAssembly, used by [CUPS Web](https://github.com/hanxi/cups-web). It converts DOC, DOCX, XLS, XLSX, PPT, PPTX, OFD, text, and images to PDF. It also provides PDF repair, scaling, imposition, and watermarking.
 
