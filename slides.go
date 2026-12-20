@@ -408,7 +408,15 @@ func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarge
 				}
 			}
 			styled := inherited.apply(&shape)
-			if err := l.pptElement(shape, targets, files, fallbackY, placement, depth > 0, styled); err != nil {
+			var theme pptTableThemeContext
+			if pptTextUsesTheme(shape.Lines) {
+				theme, err = tableTheme()
+				if err != nil {
+					return err
+				}
+				styled = true
+			}
+			if err := l.pptElement(shape, targets, files, fallbackY, placement, depth > 0, styled, theme); err != nil {
 				return err
 			}
 		case "graphicFrame":
@@ -479,7 +487,7 @@ func rgbColor(raw string) (uint8, uint8, uint8, bool) {
 	return uint8(value >> 16), uint8(value >> 8), uint8(value), len(raw) == 6 && err == nil
 }
 
-func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, files map[string]*zip.File, fallbackY *float64, placement pptPlacement, grouped, styled bool) error {
+func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, files map[string]*zip.File, fallbackY *float64, placement pptPlacement, grouped, styled bool, theme pptTableThemeContext) error {
 	var coords pptTransform
 	if shape.Transform != nil {
 		coords = *shape.Transform
@@ -491,7 +499,7 @@ func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, fi
 	var frame *pptTextFrame
 	if shape.Body.AutoFit != nil && box.W > 0 && len(shape.Lines) != 0 {
 		var err error
-		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, pptTableThemeContext{}, pptTextAppearance{})
+		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, theme, pptTextAppearance{})
 		if err != nil {
 			return err
 		}
@@ -514,7 +522,7 @@ func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, fi
 	}
 	if frame == nil && styled {
 		var err error
-		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, pptTableThemeContext{}, pptTextAppearance{})
+		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, theme, pptTextAppearance{})
 		if err != nil {
 			return err
 		}

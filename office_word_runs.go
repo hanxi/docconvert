@@ -114,11 +114,12 @@ type wordRunFragment struct {
 }
 
 type wordRunLine struct {
-	fragments    []wordRunFragment
-	width        float64
-	size         float64
-	rightIndent  float64
-	defaultBlack bool
+	fragments     []wordRunFragment
+	width         float64
+	size          float64
+	rightIndent   float64
+	defaultBlack  bool
+	fixedBaseline bool
 }
 
 func (l *layout) measureWordRunLine(text wordRunText, span officeLine) (wordRunLine, error) {
@@ -215,7 +216,7 @@ func (l *layout) drawWordRunLine(line wordRunLine, x, y, width, height float64, 
 		} else if line.defaultBlack {
 			l.pdf.SetTextColor(0, 0, 0)
 		}
-		if len(line.fragments) == 1 && fragment.rise == 0 && !fragment.underline && !fragment.strike {
+		if !line.fixedBaseline && len(line.fragments) == 1 && fragment.rise == 0 && !fragment.underline && !fragment.strike {
 			return l.line(fragment.text, x, y, height)
 		}
 		baseline := y + height*.8 - fragment.rise

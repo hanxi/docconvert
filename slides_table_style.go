@@ -298,15 +298,22 @@ func (rgb pptTableRGB) transformed(color *pptColorValue) pptTableRGB {
 		ratio = max(0, min(1, ratio))
 		switch transform.XMLName.Local {
 		case "tint":
-			r, g, b = 255-(255-r)*ratio, 255-(255-g)*ratio, 255-(255-b)*ratio
+			r, g, b = pptBlendChannel(r, ratio, 1), pptBlendChannel(g, ratio, 1), pptBlendChannel(b, ratio, 1)
 		case "shade":
-			r, g, b = r*ratio, g*ratio, b*ratio
+			r, g, b = pptBlendChannel(r, ratio, 0), pptBlendChannel(g, ratio, 0), pptBlendChannel(b, ratio, 0)
 		case "alpha":
 			rgb.transparency = 1 - ratio
 		}
 	}
 	rgb.r, rgb.g, rgb.b = uint8(math.Round(r)), uint8(math.Round(g)), uint8(math.Round(b))
 	return rgb
+}
+
+func pptBlendChannel(channel, ratio, toward float64) float64 {
+	// Match DrawingML import in Impress by blending in linear RGB.
+	const gamma = 2.3
+	linear := math.Pow(channel/255, gamma)*ratio + toward*(1-ratio)
+	return math.Pow(linear, 1/gamma) * 255
 }
 
 type pptTableBackground struct {

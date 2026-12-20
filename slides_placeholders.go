@@ -2,6 +2,7 @@ package docconvert
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 )
 
@@ -112,9 +113,10 @@ func (placeholder *pptPlaceholder) masterType() string {
 }
 
 type pptPlaceholderShape struct {
-	Placeholder *pptPlaceholder `xml:"nvSpPr>nvPr>ph"`
-	Transform   *pptTransform   `xml:"spPr>xfrm"`
-	ListStyle   pptListStyle    `xml:"txBody>lstStyle"`
+	Placeholder *pptPlaceholder       `xml:"nvSpPr>nvPr>ph"`
+	Transform   *pptTransform         `xml:"spPr>xfrm"`
+	Body        pptTextBodyProperties `xml:"txBody>bodyPr"`
+	ListStyle   pptListStyle          `xml:"txBody>lstStyle"`
 }
 
 type pptPlaceholderStyles struct {
@@ -206,6 +208,7 @@ func (styles *pptPlaceholderStyles) apply(shape *pptShape) bool {
 				shape.Transform = master.Transform
 			}
 		}
+		shape.Body.Anchor = cmp.Or(shape.Body.Anchor, layout.Body.Anchor, master.Body.Anchor)
 		styled = layout.Placeholder != nil || master.Placeholder != nil
 	}
 	for i := range shape.Lines {

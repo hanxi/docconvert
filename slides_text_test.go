@@ -3,6 +3,7 @@ package docconvert
 import (
 	"archive/zip"
 	"bytes"
+	"math"
 	"os"
 	"strings"
 	"testing"
@@ -92,6 +93,61 @@ func TestPowerPointLatinApostropheUsesProportionalGlyph(t *testing.T) {
 	}
 }
 
+func TestPPTXThemeSubtitleAndListBaseline(t *testing.T) {
+	source, err := os.ReadFile("testdata/office/SampleShow.pptx")
+	if err != nil {
+		t.Fatal(err)
+	}
+	ctx := t.Context()
+	var output bytes.Buffer
+	if _, err := NewOfficeConverter(goregular.TTF, "").Convert(ctx, bytes.NewReader(source), int64(len(source)), &output, "pptx"); err != nil {
+		t.Fatal(err)
+	}
+	doc, err := pdf.Open(ctx, bytes.NewReader(output.Bytes()), int64(output.Len()))
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer doc.Close()
+	var subtitleColor [4]float64
+	var lastBulletY, lastTextY float64
+	for i := range 2 {
+		page, err := doc.Page(i)
+		if err != nil {
+			t.Fatal(err)
+		}
+		list, err := page.DisplayList(ctx)
+		if err != nil {
+			t.Fatal(err)
+		}
+		for _, item := range list.Items {
+			run, ok := item.(*displaylist.TextRun)
+			if !ok || len(run.Glyphs) == 0 {
+				continue
+			}
+			var text strings.Builder
+			for _, glyph := range run.Glyphs {
+				text.WriteString(glyph.Text)
+			}
+			switch {
+			case text.String() == "Subtitle of the first slide":
+				subtitleColor = run.Fill.RGBA
+			case i == 1 && strings.TrimSpace(text.String()) == "•":
+				lastBulletY = run.Glyphs[0].Origin.Y
+			case i == 1 && strings.HasPrefix(text.String(), "Especially in a different font"):
+				lastTextY = run.Glyphs[0].Origin.Y
+			}
+		}
+	}
+	for _, component := range subtitleColor[:3] {
+		if math.Abs(component*255-139) > 1 {
+			t.Fatalf("subtitle fill = %v, want inherited gray #8b8b8b", subtitleColor)
+		}
+	}
+	if lastBulletY == 0 || lastTextY == 0 || math.Abs(lastBulletY-lastTextY) > .01 {
+		t.Fatalf("last bullet baseline = %g, text baseline = %g", lastBulletY, lastTextY)
+	}
+}
+
 func TestPPTXShapeAutoFitPreservesTextInZeroHeightShape(t *testing.T) {
 	const last = "Last paragraph in the auto-fit shape"
 	input := officeTestArchive(t, map[string]string{
@@ -152,7 +208,7 @@ func TestPPTXPlaceholderInheritsListStyleAndBounds(t *testing.T) {
 		"ppt/slides/_rels/slide1.xml.rels": `<Relationships><Relationship Id="layout" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideLayout" Target="../slideLayouts/layout.xml"/></Relationships>`,
 		"ppt/slideLayouts/layout.xml": `<sldLayout><cSld><spTree><sp><nvSpPr><nvPr><ph idx="1"/></nvPr></nvSpPr>
 <spPr><xfrm><off x="1270000" y="1270000"/><ext cx="3810000" cy="2540000"/></xfrm></spPr>
-<txBody><lstStyle><lvl1pPr marL="254000" indent="-254000"/><lvl2pPr><buChar char="◆"/></lvl2pPr></lstStyle><p><r><t>Layout prompt</t></r></p></txBody>
+<txBody><bodyPr anchor="ctr"/><lstStyle><lvl1pPr marL="254000" indent="-254000"/><lvl2pPr><buChar char="◆"/></lvl2pPr></lstStyle><p><r><t>Layout prompt</t></r></p></txBody>
 </sp></spTree></cSld></sldLayout>`,
 		"ppt/slideLayouts/_rels/layout.xml.rels": `<Relationships><Relationship Id="master" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/slideMaster" Target="../slideMasters/master.xml"/></Relationships>`,
 		"ppt/slideMasters/master.xml": `<sldMaster><txStyles><bodyStyle>
@@ -170,6 +226,24 @@ func TestPPTXPlaceholderInheritsListStyleAndBounds(t *testing.T) {
 		files[file.Name] = file
 	}
 	ctx := t.Context()
+	targets, err := packageRelationships(ctx, files, slideName)
+	if err != nil {
+		t.Fatal(err)
+	}
+	styles, err := loadPPTPlaceholderStyles(ctx, files, targets)
+	if err != nil {
+		t.Fatal(err)
+	}
+	shape := pptShape{Placeholder: &pptPlaceholder{Index: 1}}
+	styles.apply(&shape)
+	if shape.Body.Anchor != "ctr" {
+		t.Fatalf("placeholder anchor = %q, want layout anchor ctr", shape.Body.Anchor)
+	}
+	shape.Body.Anchor = "b"
+	styles.apply(&shape)
+	if shape.Body.Anchor != "b" {
+		t.Fatalf("explicit placeholder anchor changed to %q", shape.Body.Anchor)
+	}
 	l, err := NewOfficeConverter(goregular.TTF, "").newLayout(ctx, make(map[OfficeWarning]bool))
 	if err != nil {
 		t.Fatal(err)

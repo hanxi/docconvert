@@ -81,7 +81,7 @@ func TestPPTXTableThemeFromSlideMasterAndCustomStyles(t *testing.T) {
 		want [3]int
 	}{
 		{60, 45, [3]int{0, 0, 255}}, {20, 80, [3]int{0, 0, 255}},
-		{140, 45, [3]int{192, 192, 192}}, {60, 85, [3]int{128, 128, 255}},
+		{140, 45, [3]int{192, 192, 192}}, {60, 85, [3]int{189, 189, 255}},
 		{140, 85, [3]int{34, 170, 34}}, {60, 125, [3]int{238, 238, 238}},
 	} {
 		r, g, b, _ := img.At(sample.x, sample.y).RGBA()

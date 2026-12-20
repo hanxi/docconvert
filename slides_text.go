@@ -74,6 +74,20 @@ type pptTextAppearance struct {
 	Bold, Italic bool
 }
 
+func pptTextUsesTheme(paragraphs []pptParagraph) bool {
+	for _, paragraph := range paragraphs {
+		if paragraph.Style.Default.Fill.Scheme != nil {
+			return true
+		}
+		for _, run := range paragraph.Runs {
+			if run.Properties.Fill.Scheme != nil {
+				return true
+			}
+		}
+	}
+	return false
+}
+
 func (appearance pptTextAppearance) withStyle(theme pptTableThemeContext, style pptRunStyle) pptTextAppearance {
 	if fill := theme.rgb(style.Fill, pptTableRGB{}); fill.ok {
 		appearance.Color = fill
@@ -328,6 +342,9 @@ func (l *layout) drawPPTTextFrame(frame *pptTextFrame, x, y, w, h float64, ancho
 				return err
 			}
 		} else if len(bullet.text.fragments) != 0 {
+			// Text and its list marker can have different font sizes.
+			bullet.text.fixedBaseline = true
+			line.line.fixedBaseline = true
 			if err := l.drawWordRunLine(bullet.text, markX, top, 0, line.height, ""); err != nil {
 				return err
 			}
