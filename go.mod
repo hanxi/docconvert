@@ -40,7 +40,7 @@ require (
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 // indirect
 	github.com/h2non/filetype v1.1.3 // indirect
-	github.com/hanxi/docx2pdf-go v0.0.0-20261221114523-2cca4f50c40b
+	github.com/hanxi/docx2pdf-go v0.0.0-20261221230058-c8c3955a2d3b
 	github.com/hhrutter/tiff v1.0.8 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kovidgoyal/go-parallel v1.1.1 // indirect
