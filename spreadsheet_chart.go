@@ -193,6 +193,84 @@ func (l *layout) chartText(text string, x, y, width, size float64, align string)
 	return l.line(text, x, y, size+2)
 }
 
+const (
+	chartCategoryFontSize   = 7
+	chartCategoryLineHeight = chartCategoryFontSize + 2
+)
+
+type chartCategoryLabel struct {
+	x, width float64
+	lines    []string
+}
+
+func (l *layout) planChartCategoryLabels(chart sheetplot.Chart, categories []string, count int, plot, area chartRect) ([]chartCategoryLabel, float64, error) {
+	skip := max(1, int(math.Ceil(float64(count)*22/plot.w)))
+	intervals := count
+	if chart.CategoriesOnTicks && count > 1 {
+		intervals--
+	}
+	slotWidth := min(area.w, plot.w*float64(skip)/float64(intervals)) - 2
+	maxLines := min(4, 1+int((plot.h-16)/chartCategoryLineHeight))
+	lineCount := 1
+	var labels []chartCategoryLabel
+	for i := 0; i < count; i += skip {
+		text := strconv.Itoa(i + 1)
+		if i < len(categories) {
+			text = categories[i]
+		}
+		// Keep explicit breaks and normalize spacing within each line.
+		parts := strings.Split(text, "\n")
+		for j := range parts {
+			parts[j] = strings.Join(strings.Fields(parts[j]), " ")
+		}
+		center := plot.x + chartCategoryPosition(chart, i, count)*plot.w
+		left := max(area.x, center-slotWidth/2)
+		width := min(area.x+area.w, center+slotWidth/2) - left
+		lines, err := l.lines(strings.Join(parts, "\n"), chartCategoryFontSize, width)
+		if err != nil {
+			return nil, 0, err
+		}
+		if len(lines) > maxLines {
+			last := strings.TrimSpace(lines[maxLines-1])
+			// Reserve room for the ellipsis on the final available line.
+			dots, err := l.pdf.MeasureTextWidth("…")
+			if err != nil {
+				return nil, 0, err
+			}
+			end, _, err := l.officeLineEnd(last, width-dots, 0, nil)
+			if err != nil {
+				return nil, 0, err
+			}
+			lines = lines[:maxLines]
+			lines[maxLines-1] = strings.TrimSpace(last[:end]) + "…"
+		}
+		labels = append(labels, chartCategoryLabel{x: left, width: width, lines: lines})
+		lineCount = max(lineCount, len(lines))
+	}
+	return labels, float64(lineCount-1) * chartCategoryLineHeight, nil
+}
+
+func (l *layout) drawChartCategoryLabels(labels []chartCategoryLabel, y float64) error {
+	if err := l.setFont(chartCategoryFontSize); err != nil {
+		return err
+	}
+	l.pdf.SetTextColor(45, 57, 69)
+	for _, label := range labels {
+		for i, text := range label.lines {
+			text = strings.TrimSpace(text)
+			width, err := l.pdf.MeasureTextWidth(text)
+			if err != nil {
+				return err
+			}
+			x := label.x + max(0, (label.width-width)/2)
+			if err := l.line(text, x, y+float64(i)*chartCategoryLineHeight, chartCategoryLineHeight); err != nil {
+				return err
+			}
+		}
+	}
+	return nil
+}
+
 func chartSeriesColor(series sheetplot.ChartSeries, index int) [3]uint8 {
 	if series.HasColor {
 		return series.Color
@@ -613,6 +691,15 @@ func (l *layout) chartCartesian(chart sheetplot.Chart, area chartRect, labels ch
 	if plot.w < 20 || plot.h < 16 {
 		return fmt.Errorf("%w: chart plot area is too small", sheetplot.ErrUnsupported)
 	}
+	var categoryLabels []chartCategoryLabel
+	if !scatter && dates == nil && !horizontal {
+		var extraHeight float64
+		categoryLabels, extraHeight, err = l.planChartCategoryLabels(chart, categories, count, plot, area)
+		if err != nil {
+			return err
+		}
+		plot.h -= extraHeight
+	}
 	l.pdf.SetStrokeColor(220, 225, 230)
 	l.pdf.SetLineWidth(.35)
 	for _, tick := range scaleY.ticks() {
@@ -651,35 +738,20 @@ func (l *layout) chartCartesian(chart sheetplot.Chart, area chartRect, labels ch
 		if err := l.drawChartDateTicks(dates, dateTicks, dateLabels, plot, area, labelWidth, horizontal, labels); err != nil {
 			return err
 		}
-	} else {
-		labelLength := plot.w
-		if horizontal {
-			labelLength = plot.h
-		}
-		skipBy := max(1, int(math.Ceil(float64(count)*22/labelLength)))
-		for i := 0; i < count; i += skipBy {
+	} else if horizontal {
+		skip := max(1, int(math.Ceil(float64(count)*22/plot.h)))
+		for i := 0; i < count; i += skip {
 			label := strconv.Itoa(i + 1)
 			if i < len(categories) {
 				label = categories[i]
 			}
-			position := chartCategoryPosition(chart, i, count)
-			if horizontal {
-				y := plot.y + position*plot.h
-				if err := l.chartText(label, area.x, y-4, labelWidth-3, 7, "right"); err != nil {
-					return err
-				}
-			} else {
-				x := plot.x + position*plot.w
-				w := plot.w * float64(skipBy) / float64(count)
-				left := x - w/2
-				if chart.CategoriesOnTicks {
-					left = max(area.x, min(left, area.x+area.w-w))
-				}
-				if err := l.chartText(label, left, plot.y+plot.h+2, w, 7, "center"); err != nil {
-					return err
-				}
+			y := plot.y + chartCategoryPosition(chart, i, count)*plot.h
+			if err := l.chartText(label, area.x, y-4, labelWidth-3, 7, "right"); err != nil {
+				return err
 			}
 		}
+	} else if err := l.drawChartCategoryLabels(categoryLabels, plot.y+plot.h+2); err != nil {
+		return err
 	}
 	l.pdf.SetStrokeColor(95, 104, 113)
 	l.pdf.RectFromUpperLeft(plot.x, plot.y, plot.w, plot.h)

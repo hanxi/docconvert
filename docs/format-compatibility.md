@@ -22,12 +22,13 @@ Office 转换的 `layout_changed` 提示适合用于安排版式复核。电子�
 
 | 样本 | 已确认的结果与接下来要核对的内容 |
 | --- | --- |
-| [`SampleDoc.docx`](../testdata/office/SampleDoc.docx) | 与 LibreOffice 26.8.3.1 参考均为两页，文字完整。修复后，第 2 页首行上移约 25 pt，仍比参考低约 4 pt。16 pt 弯引号的字宽从 16 pt 缩至 5.07 pt，与参考一致。替代字体造成的版式差异仍需视觉验收。 |
+| [`SampleDoc.docx`](../testdata/office/SampleDoc.docx) | 两页文字完整。使用同一份 Arial Black 字体时，第 2 页连续三行的基线间距由 32.08 pt 修正为约 35.95 pt，LibreOffice 26.8.3.1 参考为约 35.90 pt。 |
+| [`SimpleHeadThreeColFoot.docx`](../testdata/office/SimpleHeadThreeColFoot.docx) | 应用默认段落样式及空段落的行距和段后距后，第 1 页末行与参考的基线差由约 67 pt 缩小到约 2 pt。页眉、页脚的对齐仍有差异。 |
 | [`Word6_sections2.doc`](../testdata/legacy/Word6_sections2.doc) | 旧发布版和候选均为两页，标题横线已恢复。第 1 页仍有折行、段距和缩进差异。页脚路径取值也不同，统计正文差异时应单独记录。 |
 | [`newsslid.doc`](../testdata/legacy/newsslid.doc) | Go 和 WASM 为 13 页，与源文件保存的分页缓存及逐页标题一致。LibreOffice 26.8.3.1 为 17 页，副标题换行和页脚有差异。原版 Word 打印结果待对照。 |
 | [`SimpleScatterChart.xls`](../testdata/legacy/SimpleScatterChart.xls) | Go 和 WASM 为两页，第一页是嵌入图表，第二页是独立图表。LibreOffice 26.8.3.1 在基础字体配置下为三页，加入 Carlito 和 Caladea 后为两页。系列标记已修复，仍需核对图表右缘、外框和图例位置。 |
 | [`SampleSS.xlsx`](../testdata/office/SampleSS.xlsx) | 第 2 页保留黄色单元格背景和蓝色粗体文字。Go、WASM 和 LibreOffice 26.8.3.1 参考 PDF 的页数与规范化文字一致。 |
-| [`WithChartSheet.xlsx`](../testdata/office/WithChartSheet.xlsx) | 仍为 9 页。第 1 页完整显示 `Electronics`，`2007` 表头和对应两列排在同一页，独立图表按保存的绝对锚点定位。透视表仍沿用缓存数值及单元格格式。 |
+| [`WithChartSheet.xlsx`](../testdata/office/WithChartSheet.xlsx) | 仍为 9 页。第 1 页完整显示 `Electronics`，`2007` 表头和对应两列排在同一页，独立图表按保存的绝对锚点定位。透视表仍沿用缓存数值及单元格格式。 第 9 页的 8 个分类标签均完整显示，较长的标签换行后放在图表下方。 |
 | [`SampleShow.ppt`](../testdata/legacy/SampleShow.ppt) / [`SampleShow.pptx`](../testdata/office/SampleShow.pptx) | 旧 PPT 的占位框边框和绿色斜体已修复，两种格式的弯引号可连续搜索。PPTX 标题继承垂直居中，副标题继承主题灰色，第 2 页项目符号与正文共用基线。旧 PPT 小字号项目符号的字重和第 2 页的文字提取顺序仍有差异。 |
 | [`pictures.ppt`](../testdata/legacy/pictures.ppt) | 原生 Go 和 WASM 的 5 页逐页一致。LibreOffice 25.2.3.2 未能打开该文件，仍缺独立参考 PDF。 |
 | Macintosh PowerPoint 2.0 的 `Columbus` / `Leesme eerst` | 与 LibreOffice 26.8.3.1 参考分别同为 11 页和 1 页。参考页框更大，文字顺序和像素均有差异，Go 的 `Columbus` 少 8 个可见字符。 |

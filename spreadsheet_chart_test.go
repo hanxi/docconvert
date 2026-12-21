@@ -132,6 +132,33 @@ func TestChartDateLabelsUseReadableDisjointSlots(t *testing.T) {
 	}
 }
 
+func TestChartCategoryLabelsWrapAndReservePlotSpace(t *testing.T) {
+	converter := NewOfficeConverter(goregular.TTF, "")
+	layout, err := converter.newLayout(t.Context(), map[OfficeWarning]bool{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	chart := sheetplot.Chart{Kind: sheetplot.ColumnChart}
+	categories := []string{"2005 / Sum of Cost", "2005 / Sum of Revenue"}
+	area := chartRect{x: 10, y: 20, w: 123, h: 90}
+	plot := chartRect{x: 50, y: 22, w: 80, h: 75}
+	labels, reserve, err := layout.planChartCategoryLabels(chart, categories, len(categories), plot, area)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(labels) != len(categories) || reserve < chartCategoryLineHeight {
+		t.Fatalf("labels = %+v, extra height = %g", labels, reserve)
+	}
+	for i, label := range labels {
+		if got := strings.Join(strings.Fields(strings.Join(label.lines, " ")), " "); got != categories[i] {
+			t.Errorf("category %d = %q, want %q", i, got, categories[i])
+		}
+		if label.x < area.x || label.x+label.width > area.x+area.w || i > 0 && labels[i-1].x+labels[i-1].width > label.x {
+			t.Errorf("label overlaps chart boundary or neighbor: %+v", label)
+		}
+	}
+}
+
 func TestBIFFChartLabelsPrintOnTheirSavedPages(t *testing.T) {
 	ctx := t.Context()
 	source, err := os.ReadFile("testdata/legacy/SimpleChart.xls")
