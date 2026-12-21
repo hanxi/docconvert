@@ -21,6 +21,8 @@ func main() {
 	js.Global().Set("cupsWebConvertOFD", js.FuncOf(convertOFD))
 	js.Global().Set("cupsWebConvertOffice", js.FuncOf(convertOffice))
 	js.Global().Set("cupsWebDOCXStyleFonts", js.FuncOf(docxStyleFonts))
+	js.Global().Set("cupsWebDOCXFontPlan", js.FuncOf(docxFontPlan))
+	js.Global().Set("cupsWebRegisterDOCXFonts", js.FuncOf(registerDOCXFonts))
 	js.Global().Set("cupsWebPreparePDF", js.FuncOf(preparePDF))
 	js.Global().Set("cupsWebScalePDF", js.FuncOf(scalePDF))
 	js.Global().Set("cupsWebConvertText", js.FuncOf(convertText))
@@ -167,7 +169,7 @@ func convertOffice(_ js.Value, args []js.Value) any {
 	js.CopyBytesToGo(source, args[0])
 	js.CopyBytesToGo(font, args[2])
 
-	converter := docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf")
+	converter := docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf").WithDOCXFonts(resolveDOCXFont)
 	var output bytes.Buffer
 	filename := ""
 	if len(args) == 4 {
@@ -265,7 +267,7 @@ func composeDocuments(_ js.Value, args []js.Value) any {
 	}
 	font := make([]byte, args[3].Get("byteLength").Int())
 	js.CopyBytesToGo(font, args[3])
-	converter := docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf")
+	converter := docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf").WithDOCXFonts(resolveDOCXFont)
 	var output bytes.Buffer
 	changed, err := converter.ComposeDocuments(context.Background(), documents, args[1].String(), args[2].String(), &output)
 	if err != nil {

@@ -47,6 +47,7 @@ type OfficeConverter struct {
 	fontFallback     []byte
 	fontFallbackPath string
 	loadFont         func() (*gopdf.FontContainer, error)
+	docxFonts        DOCXFontResolver
 }
 
 func NewOfficeConverter(font []byte, fontPath string) *OfficeConverter {
@@ -124,7 +125,7 @@ func (c *OfficeConverter) ConvertNamed(ctx context.Context, src io.ReaderAt, siz
 		if files["word/document.xml"] == nil {
 			return nil, ErrInvalidOfficeDocument
 		}
-		err = renderDOCX(ctx, src, size, files, dst, c.font, c.fontPath, c.fontFallback, c.fontFallbackPath, warnings)
+		err = renderDOCX(ctx, src, size, files, dst, c.font, c.fontPath, c.fontFallback, c.fontFallbackPath, warnings, c.resolveDOCXFont)
 	case "xlsx":
 		filename = path.Base(strings.ReplaceAll(filename, "\\", "/"))
 		if filename == "." || filename == "/" || filename == ".." {

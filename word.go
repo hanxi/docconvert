@@ -13,13 +13,13 @@ import (
 	"io"
 	"strings"
 
-	docx "github.com/hanxi/docx2pdf-go"
 	"github.com/go-fonts/dejavu/dejavusansbold"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
+	docx "github.com/hanxi/docx2pdf-go"
 	"golang.org/x/image/font/sfnt"
 )
 
-func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, font []byte, fontPath string, fallbackFont []byte, fallbackPath string, warnings map[OfficeWarning]bool) error {
+func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, font []byte, fontPath string, fallbackFont []byte, fallbackPath string, warnings map[OfficeWarning]bool, resolveFont func(string, bool, bool) []byte) error {
 	face, err := sfnt.Parse(font)
 	if err != nil {
 		return fmt.Errorf("load application font: %w", err)
@@ -70,6 +70,7 @@ func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[stri
 		FontItalic:   italicName,
 		FontFallback: name,
 		FontSymbol:   fallbackName,
+		ResolveFont:  resolveFont,
 	})
 }
 

@@ -17,6 +17,8 @@ global.importScripts = url => {
   runInThisContext(readFileSync(join(assets, 'wasm_exec.js'), 'utf8'), { filename: url })
 }
 global.fetch = async url => {
+  const font = /^\.\/docconvert\/(docx-fonts\/(?:Carlito|Caladea)\/(?:Regular|Bold|Italic|BoldItalic)\.ttf)\?v=parity$/.exec(url)
+  if (font) return new Response(readFileSync(join(assets, font[1])))
   switch (url) {
     case relativeAsset('docconvert.wasm'):
       return new Response(readFileSync(join(assets, 'docconvert.wasm')),
