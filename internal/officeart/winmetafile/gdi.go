@@ -81,10 +81,11 @@ type dcState struct {
 
 // gdi plays drawing records into a picture.
 type gdi struct {
-	pic     *Picture
-	st      dcState
-	stack   []dcState
-	objects map[uint32]any
+	fallback fontLoader
+	pic      *Picture
+	st       dcState
+	stack    []dcState
+	objects  map[uint32]any
 	// device maps device units to points; pxPt is a device unit's size
 	// in points (a cosmetic pen's width, a dash's)
 	device func(pt) pt
@@ -586,6 +587,9 @@ func (g *gdi) text(at pt, s string, dx []float64, opaqueRect, clipRect *[2]pt) {
 	base := math.Atan2(-m[1], m[0]) // the transform's turn
 	angle := f.escapement/10*math.Pi/180 + base
 	spec := fontSpec{Family: f.face, Weight: f.weight, Italic: f.italic}
+	if g.fallback != nil && !hasTextGlyphs(spec, s) {
+		spec.fallback = g.fallback()
+	}
 	if spec.Weight == 0 {
 		spec.Weight = 400
 	}
@@ -848,6 +852,17 @@ func logFont(r *reader, wide bool) *gdiFont {
 	}
 	if i := strings.IndexByte(f.face, 0); i >= 0 {
 		f.face = f.face[:i]
+	}
+	// DEFAULT_CHARSET defers to the Windows locale. A Chinese font
+	// family is the only locale hint in many OLE icon previews. Always
+	// preserve an explicitly selected code page, including ANSI_CHARSET.
+	if f.charset == 1 {
+		switch strings.ToLower(strings.TrimPrefix(f.face, "@")) {
+		case "microsoft yahei", "microsoft yahei ui", "simsun", "nsimsun", "simhei", "fangsong", "kaiti":
+			f.charset = 134
+		case "microsoft jhenghei", "microsoft jhenghei ui", "mingliu", "pmingliu":
+			f.charset = 136
+		}
 	}
 	f.width = math.Abs(f.width)
 	if f.charset == 2 && f.face == "" {

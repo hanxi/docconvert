@@ -17,7 +17,7 @@ func (l *layout) measureWordBodyLines(block legacydoc.Block, width float64) ([]w
 	}
 	heights := make([]float64, len(lines))
 	for i, line := range lines {
-		heights[i] = block.LineHeight(line.size, 1.45)
+		heights[i] = line.bodyHeight(block)
 	}
 	if len(heights) > 0 {
 		heights[0] += block.TopRule.Width + block.TopRule.Gap
@@ -54,7 +54,7 @@ func (l *layout) drawWordBodyLines(block legacydoc.Block, pageHasBody bool) erro
 				l.y += block.TopRule.Width + block.TopRule.Gap
 				firstLine = false
 			}
-			lineHeight := block.LineHeight(line.size, 1.45)
+			lineHeight := line.bodyHeight(block)
 			if err := l.drawWordRunLine(line, l.left, l.y, width, lineHeight, block.Alignment); err != nil {
 				return err
 			}

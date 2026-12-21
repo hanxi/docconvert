@@ -22,6 +22,7 @@ type xlsxChartValues struct {
 }
 
 type xlsxChartDatum struct {
+	Levels   []string
 	Text     string
 	Number   sheetplot.ChartValue
 	Uncached bool
@@ -221,7 +222,6 @@ func (r xlsxChartValues) multi(ref *chartXMLMultiRef) ([]xlsxChartDatum, error) 
 		return nil, fmt.Errorf("%w: excessive chart category hierarchy", sheetplot.ErrUnsupported)
 	}
 	out := make([]xlsxChartDatum, count)
-	var previous []string
 	for i := range out {
 		var parts []string
 		levels := cols
@@ -237,16 +237,11 @@ func (r xlsxChartValues) multi(ref *chartXMLMultiRef) ([]xlsxChartDatum, error) 
 			if err != nil {
 				return nil, err
 			}
-			part := datum.Text
-			if part == "" && j < levels-1 && j < len(previous) {
-				part = previous[j]
-			}
-			parts = append(parts, part)
+			parts = append(parts, datum.Text)
 		}
-		previous = parts
-		out[i].Text = joinCategories(parts)
+		out[i].Levels = parts
 	}
-	return out, nil
+	return chartCategoryPaths(out)
 }
 
 func (r xlsxChartValues) multiCache(ref *chartXMLMultiRef) ([]xlsxChartDatum, error) {
@@ -256,29 +251,47 @@ func (r xlsxChartValues) multiCache(ref *chartXMLMultiRef) ([]xlsxChartDatum, er
 	if len(ref.Levels) > 16 {
 		return nil, ErrOfficeTooLarge
 	}
-	var labels [][]string
-	for i := len(ref.Levels) - 1; i >= 0; i-- {
-		entries, err := readChartCache(&chartXMLCache{Points: ref.Levels[i].Points}, false)
+	// The first level in XML is the innermost and usually has the
+	// most points. Outer levels often store only the start of each group.
+	var out []xlsxChartDatum
+	for i, level := range ref.Levels {
+		entries, err := readChartCache(&chartXMLCache{Points: level.Points}, false)
 		if err != nil {
 			return nil, err
 		}
-		for len(labels) < len(entries) {
-			labels = append(labels, nil)
+		if len(entries)*len(ref.Levels) > maxXLSXChartPoints {
+			return nil, ErrOfficeTooLarge
 		}
-		var prior string
-		for j := range labels {
-			if j < len(entries) && (entries[j].Text != "" || i == 0) {
-				prior = entries[j].Text
-			}
-			if i == 0 && j >= len(entries) {
-				prior = ""
-			}
-			labels[j] = append(labels[j], prior)
+		for len(out) < len(entries) {
+			out = append(out, xlsxChartDatum{Levels: make([]string, len(ref.Levels))})
+		}
+		for j, point := range entries {
+			out[j].Levels[len(ref.Levels)-1-i] = point.Text
 		}
 	}
-	out := make([]xlsxChartDatum, len(labels))
-	for i := range out {
-		out[i].Text = joinCategories(labels[i])
+	return chartCategoryPaths(out)
+}
+
+func chartCategoryPaths(out []xlsxChartDatum) ([]xlsxChartDatum, error) {
+	remaining := maxText
+	for i, point := range out {
+		sameParent := i > 0
+		for level, label := range point.Levels {
+			if sameParent && level+1 < len(point.Levels) {
+				parent := out[i-1].Levels[level]
+				if label == "" {
+					label = parent
+					point.Levels[level] = parent
+				}
+				sameParent = label == parent
+			}
+			// A large repeated parent can expand a small sparse cache.
+			remaining -= len(label)
+			if remaining < 0 {
+				return nil, ErrOfficeTooLarge
+			}
+		}
+		out[i].Text = joinCategories(point.Levels)
 	}
 	return out, nil
 }

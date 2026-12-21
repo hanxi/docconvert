@@ -91,7 +91,7 @@ func (l *layout) loadPPTBulletImage(file *zip.File) (pptBulletImage, int, error)
 	}
 	switch strings.ToLower(path.Ext(file.Name)) {
 	case ".emf", ".wmf":
-		vector, err := officeart.DecodeWindowsMetafile(l.ctx, data)
+		vector, err := officeart.DecodeWindowsMetafile(l.ctx, data, l.fontData)
 		if err != nil {
 			return pptBulletImage{}, 0, err
 		}

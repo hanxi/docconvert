@@ -108,14 +108,12 @@ func (s *sink) readSheetGeometry(offset int) error {
 			}
 			return s.book.SetPageMargins(s.sheet, &margins)
 		case 0x0031, 0x0231: // FONT in a standalone worksheet; the first is the default.
-			if s.oldBIFF && s.earlyFontSize == 0 && len(r.data) >= 2 {
-				height := le.Uint16(r.data)
-				if height >= 20 && height <= 8180 {
-					s.earlyFontSize = float64(height) / 20
-					if r.code == 0x0231 && len(r.data) > 6 {
-						s.earlyFontDigitWidth = standardFontDigitAdvance(r.data[6:], false) * s.earlyFontSize
-					}
-				}
+			if s.oldBIFF && len(s.drawingFonts) < 256 {
+				s.drawingFonts = append(s.drawingFonts, readFont(r, true, false))
+			}
+		case 0x0092: // PALETTE in a standalone worksheet.
+			if s.oldBIFF {
+				s.drawingPalette = readPalette(r.data)
 			}
 		case 0x0042: // CODEPAGE in a standalone worksheet.
 			if s.oldBIFF && len(r.data) == 2 {

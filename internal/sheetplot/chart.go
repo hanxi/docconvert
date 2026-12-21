@@ -27,13 +27,21 @@ type ChartAnchor struct {
 }
 
 type Chart struct {
+	PlotFill                    *[3]uint8
 	Kind, Title, XTitle, YTitle string
 	Anchor                      *ChartAnchor
 	DrawOrder                   int
 	Series                      []ChartSeries
 	Stacked, Percent, Legend    bool
 	CategoriesOnTicks           bool
+	SingleLevelLabels           bool
 	LegendPosition              *ChartLegendPosition
+	LegendDock                  string // l, r, t, b or tr for automatic placement.
+	TitleFont                   ChartFont
+	LabelSize                   float64
+	BarGap                      *float64 // Gap between groups as a percentage of one bar's width.
+	NoFill, NoBorder            bool
+	NoPlotBorder                bool
 	LinkScatterPoints           bool
 	HideScatterMarkers          bool
 	Bubbles                     BubbleSettings
@@ -62,16 +70,30 @@ type ChartLegendPosition struct {
 	Vertical      bool
 }
 
+// ChartFont uses points in the chart's unscaled coordinate system.
+type ChartFont struct {
+	Family       string
+	Size         float64
+	Bold, Italic bool
+}
+
 type ChartSeries struct {
-	Kind        string
-	Name        string
-	Categories  []string
-	Values, X   []ChartValue
-	BubbleSizes []ChartValue
-	Color       [3]uint8
-	HasColor    bool
-	Markers     bool
-	Marker      *ChartMarker // Explicit series marker, including a saved "none".
+	Kind                       string
+	Name                       string
+	Categories                 []string
+	CategoryLevels             [][]string // Outer to inner labels for each category.
+	Values, X                  []ChartValue
+	BubbleSizes                []ChartValue
+	Color                      [3]uint8
+	HasColor                   bool
+	FillTransparency           float64 // 0 for solid series, 1 for fully transparent.
+	LineWidth                  float64 // positive for a saved stroke, in points
+	NoLine                     bool
+	PointColors                map[int][3]uint8
+	ShowValue                  bool
+	ValueFormat, ValuePosition string
+	Markers                    bool
+	Marker                     *ChartMarker // Explicit series marker, including a saved "none".
 }
 
 type MarkerShape uint8
@@ -101,10 +123,19 @@ type ChartValue struct {
 	Valid  bool
 }
 
+type ChartStroke struct {
+	Color [3]uint8
+	Width float64
+}
+
 type ChartAxis struct {
+	Line, Grid         *ChartStroke
+	HideLine           bool
 	Min, Max           float64
 	FixedMin, FixedMax bool
 	Reverse            bool
+	NumberFormat       string
+	HideGridlines      bool
 	MajorUnit          float64 // Exponent interval on a logarithmic axis. Zero selects it automatically.
 	LogBase            float64 // Zero selects a linear scale.
 }

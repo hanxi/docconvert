@@ -5,19 +5,19 @@ package docconvert
 import (
 	"archive/zip"
 	"bytes"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"errors"
 	"fmt"
 	"io"
-	"math"
 	"path"
 	"strconv"
 	"strings"
-	"sync"
 
+	"github.com/hanxi/docconvert/internal/legacyppt"
 	"github.com/hanxi/docconvert/internal/slidegeom"
-	"github.com/signintech/gopdf"
+
 	"github.com/triadmoko/office/pptx"
 )
 
@@ -43,20 +43,19 @@ type pptTransform struct {
 	FlipV       bool     `xml:"flipV,attr"`
 }
 
-type pptColor struct {
-	RGB struct {
-		Value string `xml:"val,attr"`
-	} `xml:"srgbClr"`
-}
-
 type pptRunStyle struct {
-	Size   int      `xml:"sz,attr"`
-	Bold   *bool    `xml:"b,attr"`
-	Italic *bool    `xml:"i,attr"`
-	Fill   pptPaint `xml:"solidFill"`
+	Latin     pptTypeface `xml:"latin"`
+	Underline string      `xml:"u,attr"`
+	Hyperlink *struct{}   `xml:"hlinkClick"`
+	Caps      string      `xml:"cap,attr"`
+	Size      int         `xml:"sz,attr"`
+	Bold      *bool       `xml:"b,attr"`
+	Italic    *bool       `xml:"i,attr"`
+	Fill      pptPaint    `xml:"solidFill"`
 }
 
 type pptRun struct {
+	FieldType  string `xml:"type,attr"`
 	XMLName    xml.Name
 	Text       string      `xml:"t"`
 	Properties pptRunStyle `xml:"rPr"`
@@ -69,27 +68,51 @@ type pptParagraph struct {
 }
 
 type pptShape struct {
-	Transform   *pptTransform   `xml:"spPr>xfrm"`
-	Placeholder *pptPlaceholder `xml:"nvSpPr>nvPr>ph"`
-	ListStyle   pptListStyle    `xml:"txBody>lstStyle"`
-	Geometry    struct {
+	NonVisual struct {
+		Hidden bool `xml:"hidden,attr"`
+	} `xml:"nvSpPr>cNvPr"`
+	PicturePlaceholder *pptPlaceholder   `xml:"nvPicPr>nvPr>ph"`
+	Gradient           *pptTableGradient `xml:"spPr>gradFill"`
+	PictureFill        *pptBlipFill      `xml:"spPr>blipFill"`
+	TextTransform      *pptTransform     `xml:"txXfrm"`
+	Transform          *pptTransform     `xml:"spPr>xfrm"`
+	Placeholder        *pptPlaceholder   `xml:"nvSpPr>nvPr>ph"`
+	ListStyle          pptListStyle      `xml:"txBody>lstStyle"`
+	Geometry           struct {
 		Form string `xml:"prst,attr"`
 	} `xml:"spPr>prstGeom"`
-	Fill   pptColor `xml:"spPr>solidFill"`
-	Stroke struct {
-		Width  int64     `xml:"w,attr"`
-		Color  pptColor  `xml:"solidFill"`
-		Hidden *struct{} `xml:"noFill"`
+	Fill      *pptPaint    `xml:"spPr>solidFill"`
+	NoFill    *struct{}    `xml:"spPr>noFill"`
+	FillRef   *pptPaintRef `xml:"style>fillRef"`
+	StrokeRef *pptPaintRef `xml:"style>lnRef"`
+	FontRef   *pptPaint    `xml:"style>fontRef"`
+	Stroke    struct {
+		Head     pptLineEnd        `xml:"headEnd"`
+		Tail     pptLineEnd        `xml:"tailEnd"`
+		Gradient *pptTableGradient `xml:"gradFill"`
+		Width    int64             `xml:"w,attr"`
+		Color    pptPaint          `xml:"solidFill"`
+		Hidden   *struct{}         `xml:"noFill"`
 	} `xml:"spPr>ln"`
-	CustomGeometry *struct{} `xml:"spPr>custGeom"`
-	Image          struct {
-		Blip struct {
-			ID string `xml:"embed,attr"`
-		} `xml:"blip"`
-		Crop pptRelativeRect `xml:"srcRect"`
-	} `xml:"blipFill"`
-	Body  pptTextBodyProperties `xml:"txBody>bodyPr"`
-	Lines []pptParagraph        `xml:"txBody>p"`
+	CustomGeometry *pptCustomGeometry    `xml:"spPr>custGeom"`
+	Image          pptBlipFill           `xml:"blipFill"`
+	Body           pptTextBodyProperties `xml:"txBody>bodyPr"`
+	Lines          []pptParagraph        `xml:"txBody>p"`
+}
+
+func (shape *pptShape) resolveText(number int) {
+	for i := range shape.Lines {
+		paragraph := &shape.Lines[i]
+		for j := range paragraph.Runs {
+			run := &paragraph.Runs[j]
+			if run.XMLName.Local == "fld" && strings.EqualFold(run.FieldType, "slidenum") {
+				run.Text = strconv.Itoa(number)
+			}
+			if cmp.Or(run.Properties.Caps, paragraph.Style.Default.Caps) == "all" {
+				run.Text = strings.ToUpper(run.Text)
+			}
+		}
+	}
 }
 
 type pptRelativeRect struct {
@@ -191,8 +214,9 @@ func (c *OfficeConverter) renderPPTX(ctx context.Context, src io.ReaderAt, size 
 		return err
 	}
 	var deck struct {
-		Size   sizeEMU `xml:"sldSz"`
-		Slides []struct {
+		FirstSlide *int32  `xml:"firstSlideNum,attr"`
+		Size       sizeEMU `xml:"sldSz"`
+		Slides     []struct {
 			Attributes []xml.Attr `xml:",any,attr"`
 		} `xml:"sldIdLst>sldId"`
 	}
@@ -248,9 +272,13 @@ func (c *OfficeConverter) renderPPTX(ctx context.Context, src io.ReaderAt, size 
 		return ErrInvalidOfficeDocument
 	}
 	warnings[OfficeLayoutChanged] = true
+	first := 1
+	if deck.FirstSlide != nil {
+		first = int(*deck.FirstSlide)
+	}
 	for i, item := range deck.Slides {
 		name := targets[relatedID(item.Attributes)].path
-		if err := l.pptSlide(files, name, printHidden, targets, tableStyles); err != nil {
+		if err := l.pptSlide(files, name, printHidden, targets, tableStyles, first+i); err != nil {
 			return fmt.Errorf("slide %d: %w", i+1, err)
 		}
 	}
@@ -260,7 +288,7 @@ func (c *OfficeConverter) renderPPTX(ctx context.Context, src io.ReaderAt, size 
 	return l.write(dst)
 }
 
-func (l *layout) pptSlide(files map[string]*zip.File, name string, printHidden bool, deck map[string]packageTarget, styles pptTableStyleList) error {
+func (l *layout) pptSlide(files map[string]*zip.File, name string, printHidden bool, deck map[string]packageTarget, styles pptTableStyleList, number int) error {
 	defer func() { l.pptPictures = nil }()
 	content, err := readFile(l.ctx, files[name], 16<<20)
 	if err != nil {
@@ -268,12 +296,9 @@ func (l *layout) pptSlide(files map[string]*zip.File, name string, printHidden b
 	}
 	// Decode the shape tree separately to preserve mixed shape and image order.
 	var slide struct {
-		ColorMap   *pptTableColorMap `xml:"clrMapOvr>overrideClrMapping"`
-		Show       *bool             `xml:"show,attr"`
-		Background pptColor          `xml:"cSld>bg>bgPr>solidFill"`
-		Tree       struct {
-			Body []byte `xml:",innerxml"`
-		} `xml:"cSld>spTree"`
+		ColorMap *pptTableColorMap `xml:"clrMapOvr>overrideClrMapping"`
+		Show     *bool             `xml:"show,attr"`
+		pptLayer
 	}
 	if err := xml.Unmarshal(content, &slide); err != nil {
 		return err
@@ -288,23 +313,55 @@ func (l *layout) pptSlide(files map[string]*zip.File, name string, printHidden b
 	if err := l.page(); err != nil {
 		return err
 	}
-	if r, g, b, ok := rgbColor(slide.Background.RGB.Value); ok {
-		l.pdf.SetFillColor(r, g, b)
-		l.pdf.RectFromUpperLeftWithStyle(0, 0, l.width, l.height, "F")
+	slide.targets = targets
+	design, err := loadPPTPlaceholderStyles(l.ctx, files, targets)
+	if err != nil {
+		return err
 	}
-	tableTheme := sync.OnceValues(func() (pptTableThemeContext, error) {
-		return loadPPTTableTheme(l.ctx, files, targets, deck, slide.ColorMap)
-	})
-	placeholders := sync.OnceValues(func() (pptPlaceholderStyles, error) {
-		return loadPPTPlaceholderStyles(l.ctx, files, targets)
-	})
-	decoder := xml.NewDecoder(bytes.NewReader(slide.Tree.Body))
+	theme, err := design.loadTheme(l.ctx, files, deck, slide.ColorMap)
+	if err != nil {
+		return err
+	}
+	page := pptPage{files: files, styles: styles, design: &design, theme: theme, number: number, chartBudget: maxCells}
+	// A slide may hide master artwork while still using its background.
+	for _, layer := range []*pptLayer{&slide.pptLayer, &design.layoutLayer, &design.masterLayer} {
+		if layer.Background != nil {
+			if err := l.pptBackground(layer.Background, layer.targets, files, theme); err != nil {
+				return err
+			}
+			break
+		}
+	}
+	if (slide.ShowMaster == nil || *slide.ShowMaster) && (design.layoutLayer.ShowMaster == nil || *design.layoutLayer.ShowMaster) {
+		if err := l.pptLayer(&page, &design.masterLayer, true); err != nil {
+			return err
+		}
+	}
+	if err := l.pptLayer(&page, &design.layoutLayer, true); err != nil {
+		return err
+	}
+	return l.pptLayer(&page, &slide.pptLayer, false)
+}
+
+// The three layers share a single budget and theme, but their relationship
+// IDs and fallback positions are scoped to the part being painted.
+type pptPage struct {
+	files                      map[string]*zip.File
+	styles                     pptTableStyleList
+	design                     *pptPlaceholderStyles
+	theme                      pptTableThemeContext
+	number, count, chartBudget int
+}
+
+func (l *layout) pptLayer(page *pptPage, layer *pptLayer, inherited bool) error {
+	if len(layer.Tree.Body) == 0 {
+		return nil
+	}
+	decoder := xml.NewDecoder(bytes.NewReader(layer.Tree.Body))
 	fallbackY := l.height * .09
-	count := 0
-	chartBudget := maxCells
-	return l.pptShapes(decoder, targets, files, &fallbackY, &count, 0, pptPlacement{
+	return l.pptShapes(decoder, page, layer.targets, &fallbackY, 0, pptPlacement{
 		points: slidegeom.Translate(0, 0), sx: 1, sy: 1,
-	}, styles, tableTheme, placeholders, &chartBudget)
+	}, inherited)
 }
 
 type pptPlacement struct {
@@ -343,7 +400,8 @@ func (p pptPlacement) group(t pptTransform) (pptPlacement, error) {
 	}, nil
 }
 
-func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarget, files map[string]*zip.File, fallbackY *float64, count *int, depth int, placement pptPlacement, styles pptTableStyleList, tableTheme func() (pptTableThemeContext, error), placeholders func() (pptPlaceholderStyles, error), chartBudget *int) error {
+func (l *layout) pptShapes(decoder *xml.Decoder, page *pptPage, targets map[string]packageTarget, fallbackY *float64, depth int, placement pptPlacement, template bool) error {
+	files, theme := page.files, page.theme
 	if depth > slidegeom.MaxGroupDepth {
 		return ErrOfficeTooLarge
 	}
@@ -365,13 +423,13 @@ func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarge
 		if !ok {
 			continue
 		}
-		(*count)++
-		if *count > 8192 {
+		page.count++
+		if page.count > maxPPTShapes {
 			return ErrOfficeTooLarge
 		}
 		switch element.Name.Local {
 		case "grpSp":
-			if err := l.pptShapes(decoder, targets, files, fallbackY, count, depth+1, placement, styles, tableTheme, placeholders, chartBudget); err != nil {
+			if err := l.pptShapes(decoder, page, targets, fallbackY, depth+1, placement, template); err != nil {
 				return err
 			}
 		case "grpSpPr":
@@ -400,22 +458,12 @@ func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarge
 			for i := range shape.Lines {
 				shape.Lines[i].Style.bindPicture(findPicture)
 			}
-			var inherited pptPlaceholderStyles
-			if shape.Placeholder != nil && depth == 0 {
-				inherited, err = placeholders()
-				if err != nil {
-					return err
-				}
+			if shape.NonVisual.Hidden || template && (shape.Placeholder != nil || shape.PicturePlaceholder != nil) {
+				continue
 			}
-			styled := inherited.apply(&shape)
-			var theme pptTableThemeContext
-			if pptTextUsesTheme(shape.Lines) {
-				theme, err = tableTheme()
-				if err != nil {
-					return err
-				}
-				styled = true
-			}
+			styled := page.design.apply(&shape)
+			shape.resolveText(page.number)
+			styled = styled || pptTextUsesTheme(shape.Lines) || shape.FontRef != nil
 			if err := l.pptElement(shape, targets, files, fallbackY, placement, depth > 0, styled, theme); err != nil {
 				return err
 			}
@@ -426,11 +474,8 @@ func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarge
 			}
 			if frame.Table != nil {
 				frame.Table.bindBulletPictures(pptPictureFiles(files, targets))
-				theme, err := tableTheme()
-				if err != nil {
-					return err
-				}
-				style, err := styles.forTable(frame.Table.Properties)
+				frame.Table.inheritTextSize(&page.design.other)
+				style, err := page.styles.forTable(frame.Table.Properties)
 				if err != nil {
 					return err
 				}
@@ -438,7 +483,16 @@ func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarge
 					return err
 				}
 			} else if frame.Chart != nil {
-				if err := l.pptChart(frame, placement, targets, files, chartBudget); err != nil {
+				if err := l.pptChart(frame, placement, targets, files, &page.chartBudget, theme); err != nil {
+					return err
+				}
+			} else if frame.Diagram != nil {
+				if err := l.pptDiagram(page, frame, targets, placement); err != nil {
+					return err
+				}
+			} else if preview := cmp.Or(frame.Preview, frame.Fallback); preview != nil && preview.Image.Blip.ID != "" {
+				preview.Transform = &frame.Transform
+				if err := l.pptElement(*preview, targets, files, fallbackY, placement, false, false, theme); err != nil {
 					return err
 				}
 			} else if depth > 0 {
@@ -459,7 +513,7 @@ func (l *layout) pptShapes(decoder *xml.Decoder, targets map[string]packageTarge
 	}
 }
 
-func (l *layout) pptChart(frame pptGraphicFrame, placement pptPlacement, targets map[string]packageTarget, files map[string]*zip.File, budget *int) error {
+func (l *layout) pptChart(frame pptGraphicFrame, placement pptPlacement, targets map[string]packageTarget, files map[string]*zip.File, budget *int, theme pptTableThemeContext) error {
 	part := targets[relatedID(frame.Chart.Attrs)].path
 	file, err := findArchivePart(files, part)
 	if err != nil {
@@ -472,7 +526,7 @@ func (l *layout) pptChart(frame pptGraphicFrame, placement pptPlacement, targets
 	if err != nil {
 		return err
 	}
-	chart, err := decodeDrawingChart(l.ctx, nil, "", data, budget)
+	chart, err := decodeDrawingChart(l.ctx, nil, "", data, budget, theme)
 	if err != nil {
 		return fmt.Errorf("%s: %w", part, err)
 	}
@@ -497,9 +551,13 @@ func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, fi
 		return ErrInvalidOfficeDocument
 	}
 	var frame *pptTextFrame
+	var appearance pptTextAppearance
+	if shape.FontRef != nil {
+		appearance.Color = theme.rgb(*shape.FontRef, pptTableRGB{})
+	}
 	if shape.Body.AutoFit != nil && box.W > 0 && len(shape.Lines) != 0 {
 		var err error
-		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, theme, pptTextAppearance{})
+		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, theme, appearance)
 		if err != nil {
 			return err
 		}
@@ -510,7 +568,7 @@ func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, fi
 	}
 	if box.W == 0 || box.H == 0 {
 		switch {
-		case shape.Geometry.Form == "line":
+		case shape.connector():
 			// Give horizontal and vertical lines a nonempty PDF form.
 			box.W, box.H = max(.05, box.W), max(.05, box.H)
 		case grouped:
@@ -522,14 +580,25 @@ func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, fi
 	}
 	if frame == nil && styled {
 		var err error
-		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, theme, pptTextAppearance{})
+		frame, err = l.measurePPTTextFrame(shape.Body, shape.Lines, box.W, theme, appearance)
 		if err != nil {
 			return err
 		}
 	}
 	matrix := placement.shapeMatrix(box, coords)
-	return l.drawSlideShape(matrix, box.W, box.H, shape.strokeWidth(), func(layer *layout, x, y float64) error {
-		return layer.pptArtwork(shape, targets, files, x, y, box.W, box.H, grouped, frame)
+	// Theme masters may keep whole palettes outside the printable slide.
+	// Do not put their hidden labels into the PDF text layer.
+	bounds := matrix.Bounds(box.W, box.H)
+	stroke := shape.lineStyle(theme).Width
+	if shape.connector() {
+		stroke = decoratedLineExtent(&legacyppt.LineStyle{Start: shape.Stroke.Head.arrow(), End: shape.Stroke.Tail.arrow()}, stroke)
+	}
+	pad := stroke / 2
+	if bounds.X-pad > l.width || bounds.Y-pad > l.height || bounds.X+bounds.W+pad < 0 || bounds.Y+bounds.H+pad < 0 {
+		return nil
+	}
+	return l.drawSlideShape(matrix, box.W, box.H, stroke, func(layer *layout, x, y float64) error {
+		return layer.pptArtwork(shape, targets, files, x, y, box.W, box.H, grouped, frame, theme)
 	})
 }
 
@@ -541,31 +610,17 @@ func (p pptPlacement) shapeMatrix(box slidegeom.Rect, coords pptTransform) slide
 		p.flipH != coords.FlipH, p.flipV != coords.FlipV)
 }
 
-func (l *layout) pptArtwork(shape pptShape, targets map[string]packageTarget, files map[string]*zip.File, x, y, w, h float64, grouped bool, frame *pptTextFrame) error {
+func (l *layout) pptArtwork(shape pptShape, targets map[string]packageTarget, files map[string]*zip.File, x, y, w, h float64, grouped bool, frame *pptTextFrame, theme pptTableThemeContext) error {
 	if shape.Image.Blip.ID != "" {
-		file := files[targets[shape.Image.Blip.ID].path]
-		if file == nil {
-			l.warnings[OfficeExternalImages] = true
-			return nil
-		}
-		data, err := readFile(l.ctx, file, 32<<20)
-		if err != nil {
-			return err
-		}
-		img, err := decodeLocalImage(data)
-		if errors.Is(err, ErrInvalidOfficeImage) && !grouped {
-			return nil // The result already carries a layout warning.
-		}
-		if err != nil {
-			return err
-		}
-		crop, err := shape.Image.Crop.fractions()
-		if err != nil {
-			return err
-		}
-		return l.drawOfficePicture(img, crop, x, y, w, h)
+		return l.drawPPTPicture(shape.Image, targets, files, x, y, w, h, grouped)
 	}
-	if err := l.pptGeometry(shape, x, y, w, h, grouped); err != nil {
+	if shape.PictureFill != nil || shape.Gradient != nil {
+		if err := l.pptShapeFill(shape, targets, files, x, y, w, h, theme); err != nil {
+			return err
+		}
+		shape.Fill, shape.FillRef = nil, nil
+	}
+	if err := l.pptGeometry(shape, x, y, w, h, grouped, theme); err != nil {
 		return err
 	}
 	if frame != nil {
@@ -605,58 +660,4 @@ func (l *layout) pptArtwork(shape pptShape, targets map[string]packageTarget, fi
 
 func (s pptShape) strokeWidth() float64 {
 	return max(.1, min(100, float64(s.Stroke.Width)/emuPerPoint))
-}
-
-func (l *layout) pptGeometry(shape pptShape, x, y, w, h float64, grouped bool) error {
-	if grouped && shape.CustomGeometry != nil {
-		return errors.New("unsupported custom PowerPoint group geometry")
-	}
-	l.pdf.SaveGraphicsState()
-	defer l.pdf.RestoreGraphicsState()
-	var paint string
-	if r, g, b, solid := rgbColor(shape.Fill.RGB.Value); solid {
-		l.pdf.SetFillColor(r, g, b)
-		paint = "F"
-	}
-	if r, g, b, solid := rgbColor(shape.Stroke.Color.RGB.Value); solid && shape.Stroke.Hidden == nil {
-		l.pdf.SetStrokeColor(r, g, b)
-		l.pdf.SetLineWidth(shape.strokeWidth())
-		paint += "D"
-	}
-	if shape.Geometry.Form == "line" || shape.Geometry.Form == "straightConnector1" {
-		if shape.Stroke.Hidden == nil {
-			l.pdf.Line(x, y, x+w, y+h)
-		}
-		return nil
-	}
-	switch shape.Geometry.Form {
-	case "", "rect", "roundRect", "ellipse", "triangle", "flowChartExtract", "flowChartDelay", "diamond":
-	default:
-		if grouped {
-			return fmt.Errorf("unsupported PowerPoint group shape %q", shape.Geometry.Form)
-		}
-	}
-	if paint == "" {
-		return nil
-	}
-	switch shape.Geometry.Form {
-	case "rect":
-		l.pdf.RectFromUpperLeftWithStyle(x, y, w, h, paint)
-	case "roundRect":
-		l.pdf.Polygon(slideRoundRectanglePoints(x, y, w, h), paint)
-	case "ellipse":
-		drawSlideEllipse(&l.pdf, x, y, w, h, paint)
-	case "triangle", "flowChartExtract":
-		l.pdf.Polygon([]gopdf.Point{{X: x + w/2, Y: y}, {X: x + w, Y: y + h}, {X: x, Y: y + h}}, paint)
-	case "diamond":
-		l.pdf.Polygon([]gopdf.Point{{X: x + w/2, Y: y}, {X: x + w, Y: y + h/2}, {X: x + w/2, Y: y + h}, {X: x, Y: y + h/2}}, paint)
-	case "flowChartDelay":
-		points := []gopdf.Point{{X: x, Y: y}}
-		for i := range 25 {
-			sin, cos := math.Sincos(float64(i-12) * math.Pi / 24)
-			points = append(points, gopdf.Point{X: x + w*(1+cos)/2, Y: y + h*(1+sin)/2})
-		}
-		l.pdf.Polygon(append(points, gopdf.Point{X: x, Y: y + h}), paint)
-	}
-	return nil
 }

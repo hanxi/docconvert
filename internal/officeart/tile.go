@@ -32,7 +32,7 @@ func VectorTilePage(width, height, tileWidth, tileHeight float64, tile *bytes.Bu
 
 // ImageTilePage repeats one image resource. Source pixels and transparency
 // remain in the tile and are independent of the output page resolution.
-func ImageTilePage(width, height, tileWidth, tileHeight float64, img image.Image) ([]byte, error) {
+func ImageTilePage(width, height, tileWidth, tileHeight float64, img image.Image, alphaScale float64) ([]byte, error) {
 	bounds := img.Bounds()
 	w, h := bounds.Dx(), bounds.Dy()
 	var pixels, alpha bytes.Buffer
@@ -43,8 +43,8 @@ func ImageTilePage(width, height, tileWidth, tileHeight float64, img image.Image
 		for x := range w {
 			p := color.NRGBAModel.Convert(img.At(x+bounds.Min.X, y)).(color.NRGBA)
 			copy(rgb[3*x:], []byte{p.R, p.G, p.B})
-			opacity[x] = p.A
-			hasAlpha = hasAlpha || p.A != 255
+			opacity[x] = uint8(math.Round(float64(p.A) * alphaScale))
+			hasAlpha = hasAlpha || opacity[x] != 255
 		}
 		if _, err := rgbEncoder.Write(rgb); err != nil {
 			return nil, err

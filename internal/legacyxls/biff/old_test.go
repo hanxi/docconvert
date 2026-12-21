@@ -20,7 +20,7 @@ func (s *oldTestSink) Cell(r, c int, v string, format CellFormat) error {
 	return nil
 }
 
-func TestReadOldPreservesOnlyCenterAcrossBlankCells(t *testing.T) {
+func TestReadOldPreservesCenterAcrossBlanksAndSkipsUnstyledCells(t *testing.T) {
 	stream := oldRec(0x0409, []byte{0, 0, 0x10, 0})
 	stream = append(stream, oldRec(0x0443, make([]byte, 12))...)
 	xf := make([]byte, 12)
@@ -105,6 +105,23 @@ func TestReadOldFormulaSpecialValues(t *testing.T) {
 	}
 	if len(sink.cells) != 3 || sink.cells[0] != "TRUE" || sink.cells[1] != "#DIV/0!" || sink.cells[2] != "" {
 		t.Fatalf("unexpected cached values: %q", sink.cells)
+	}
+}
+
+func TestNumberFormatLiterals(t *testing.T) {
+	for _, tt := range []struct {
+		code string
+		want string
+	}{
+		{"[$¥-804]#,##0.00", "¥1,234.50"},
+		{"[$USD-409]0.00", "USD1234.50"},
+		{"0.00[$元]", "1234.50元"},
+		{"[$-409]0.00", "1234.50"},
+		{`\(General\)`, "(1234.5)"},
+	} {
+		if got := FormatNumber(1234.5, tt.code, false); got != tt.want {
+			t.Errorf("%s: got %q, want %q", tt.code, got, tt.want)
+		}
 	}
 }
 

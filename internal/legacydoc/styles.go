@@ -2,7 +2,6 @@ package legacydoc
 
 import (
 	"encoding/binary"
-	"image/color"
 )
 
 // LineSpacing is the Word LSPD setting, in twips or units of 1/240 of the font size.
@@ -28,12 +27,16 @@ func (s LineSpacing) Height(fontSize, singleHeight float64) float64 {
 }
 
 type paragraphSpacing struct {
-	before, after       uint16
-	hasBefore, hasAfter bool
-	line                LineSpacing
+	contextual, hasContextual bool
+	before, after             uint16
+	hasBefore, hasAfter       bool
+	line                      LineSpacing
 }
 
 func (s *paragraphSpacing) inherit(parent paragraphSpacing) {
+	if !s.hasContextual {
+		s.contextual, s.hasContextual = parent.contextual, parent.hasContextual
+	}
 	if !s.hasBefore {
 		s.before, s.hasBefore = parent.before, parent.hasBefore
 	}
@@ -99,11 +102,8 @@ func (p *paragraphPagination) inherit(parent paragraphPagination) {
 }
 
 type wordStyle struct {
-	kind       uint16
-	size       uint16 // half-points
-	font       uint16 // One-based ASCII font index.
-	foreground color.NRGBA
-	emphasis   byte
+	kind uint16
+	wordCharacterProperties
 	alignment  string
 	spacing    paragraphSpacing
 	pagination paragraphPagination
@@ -136,7 +136,7 @@ func readWordStyles(table []byte, word6 bool) []wordStyle {
 	type styleRecord struct {
 		parent     uint16
 		tabChanges []tabChange
-		oldChpx    []byte
+		chpx       []byte
 		wordStyle
 	}
 	styles := make([]styleRecord, count)
@@ -197,14 +197,7 @@ func readWordStyles(table []byte, word6 bool) []wordStyle {
 		} else if upxCount == 0 {
 			continue
 		}
-		chpx, _ := wordStyleUPX(entry, upx)
-		if word6 {
-			styles[i].oldChpx = chpx
-			continue
-		}
-		character := scanWordCharacterProperties(chpx, nil, wordCharacterProperties{})
-		styles[i].size, styles[i].font = character.size, character.font
-		styles[i].foreground = character.foreground
+		styles[i].chpx, _ = wordStyleUPX(entry, upx)
 	}
 	result := make([]wordStyle, count)
 	for i := range styles {
@@ -225,33 +218,26 @@ func readWordStyles(table []byte, word6 bool) []wordStyle {
 			if result[i].alignment == "" {
 				result[i].alignment = style.alignment
 			}
-			if len(style.oldChpx) != 0 {
-				inheritedChpx = append(inheritedChpx, style.oldChpx)
+			if len(style.chpx) != 0 {
+				inheritedChpx = append(inheritedChpx, style.chpx)
 			}
 			if len(style.tabChanges) != 0 {
 				inheritedTabs = append(inheritedTabs, style.tabChanges)
-			}
-			if result[i].size == 0 {
-				result[i].size = style.size
-			}
-			if result[i].font == 0 {
-				result[i].font = style.font
-			}
-			if result[i].foreground.A == 0 {
-				result[i].foreground = style.foreground
 			}
 			parent = int(style.parent)
 		}
 		for j := len(inheritedTabs) - 1; j >= 0; j-- {
 			result[i].tabs = applyTabChanges(result[i].tabs, inheritedTabs[j])
 		}
-		if word6 {
-			var ch wordCharacterProperties
-			for j := len(inheritedChpx) - 1; j >= 0; j-- {
-				ch = scanWord6CharacterProperties(inheritedChpx[j], ch)
+		// Apply character changes from the root down. A child can explicitly
+		// clear a property or invert its inherited value.
+		for j := len(inheritedChpx) - 1; j >= 0; j-- {
+			ch := &result[i].wordCharacterProperties
+			if word6 {
+				*ch = scanWord6CharacterProperties(inheritedChpx[j], *ch)
+			} else {
+				*ch = scanWordCharacterProperties(inheritedChpx[j], nil, *ch)
 			}
-			result[i].size, result[i].font = ch.size, ch.font
-			result[i].foreground, result[i].emphasis = ch.foreground, ch.emphasis
 		}
 	}
 	return result

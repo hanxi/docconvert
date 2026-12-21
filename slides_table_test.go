@@ -45,7 +45,7 @@ func TestPPTXTableKeepsMergedTextAndVectorCellArtwork(t *testing.T) {
 			return nil, err
 		}
 		slide := reader.File[0]
-		if err := l.pptSlide(map[string]*zip.File{slide.Name: slide}, slide.Name, false, nil, pptTableStyleList{}); err != nil {
+		if err := l.pptSlide(map[string]*zip.File{slide.Name: slide}, slide.Name, false, nil, pptTableStyleList{}, 1); err != nil {
 			return nil, err
 		}
 		var output bytes.Buffer

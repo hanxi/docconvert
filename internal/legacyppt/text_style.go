@@ -284,6 +284,11 @@ func readTextRuler(data []byte) textRuler {
 // ListBullet maps common symbol font list markers to Unicode. Other glyphs
 // from those fonts use a conventional bullet with the shared PDF font.
 func ListBullet(mark rune, family string) rune {
+	if mark >= 0 && (mark <= 255 || mark&^0xff == 0xf000) {
+		if mapped, ok := dingbatListBullet(byte(mark), family); ok {
+			return mapped
+		}
+	}
 	switch strings.ToLower(family) {
 	case "wingdings":
 		switch mark & 0xff {
@@ -477,7 +482,9 @@ func slideTextParagraphs(source text, fonts map[uint16]string, master slideTextS
 		if !margin.hasFirst && style.mask&(1<<10) != 0 {
 			margin.first, margin.hasFirst = style.first, true
 		}
-		if !margin.hasFirst {
+		// A list without an explicit first-line offset places the bullet
+		// at the ruler origin. The left margin locates the list text.
+		if !margin.hasFirst && style.bulletFlags&1 == 0 {
 			margin.first = margin.left
 		}
 		p.LeftMargin, p.FirstMargin = float64(margin.left)*pointsPerMasterUnit, float64(margin.first)*pointsPerMasterUnit

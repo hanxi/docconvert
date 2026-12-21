@@ -101,7 +101,7 @@ func (p ppt95Page) followsMaster(index int) bool {
 	return p.flags == nil || p.flags[index] != 0
 }
 
-func readPowerPoint95(ctx context.Context, stream []byte) ([]Slide, error) {
+func ppt95DocumentRecords(stream []byte) ([]ppt95Record, error) {
 	top, err := ppt95Records(stream)
 	if err != nil {
 		return nil, err
@@ -110,7 +110,11 @@ func readPowerPoint95(ctx context.Context, stream []byte) ([]Slide, error) {
 	if err != nil {
 		return nil, err
 	}
-	document, err := ppt95Records(ppt95Find(root, rtDocument))
+	return ppt95Records(ppt95Find(root, rtDocument))
+}
+
+func readPowerPoint95(ctx context.Context, stream []byte) ([]Slide, error) {
+	document, err := ppt95DocumentRecords(stream)
 	if err != nil {
 		return nil, err
 	}

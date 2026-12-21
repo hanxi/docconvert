@@ -104,7 +104,7 @@ func (appearance pptTextAppearance) withStyle(theme pptTableThemeContext, style 
 func (l *layout) measurePPTStyledParagraph(p pptParagraph, width, firstWidth float64, theme pptTableThemeContext, inherited pptTextAppearance) ([]wordRunLine, error) {
 	paragraphSize := cmp.Or(p.Style.Default.Size, p.End.Size, 2000)
 	defaults := inherited.withStyle(theme, p.Style.Default)
-	body, _ := p.text()
+	body, blankSize := p.text()
 	offset := 0
 	var styled wordRunBuilder
 	for _, run := range p.Runs {
@@ -122,23 +122,23 @@ func (l *layout) measurePPTStyledParagraph(p pptParagraph, width, firstWidth flo
 		}
 		appearance := defaults.withStyle(theme, run.Properties)
 		c := appearance.Color
-		styled.foreground = color.NRGBA{R: c.r, G: c.g, B: c.b, A: 255}
-		face := legacydoc.DefaultFont
-		switch {
-		case appearance.Bold && appearance.Italic:
-			face = legacydoc.DejaVuSansBoldOblique
-		case appearance.Bold:
-			face = legacydoc.DejaVuSansBold
-		case appearance.Italic:
-			face = legacydoc.DejaVuSansOblique
+		underline := cmp.Or(run.Properties.Underline, p.Style.Default.Underline)
+		if run.Properties.Hyperlink != nil {
+			if link := theme.rgb(pptPaint{Scheme: &pptColorValue{Value: "hlink"}}, pptTableRGB{}); link.ok {
+				c = link
+			}
+			underline = cmp.Or(underline, "sng")
 		}
+		styled.underline = underline != "" && underline != "none"
+		styled.foreground = color.NRGBA{R: c.r, G: c.g, B: c.b, A: 255}
+		face := l.pptFace(theme, cmp.Or(run.Properties.Latin.Name, p.Style.Default.Latin.Name), appearance)
 		size := pptTextPointSize(cmp.Or(run.Properties.Size, paragraphSize))
 		if err := l.appendPPTText(&styled, text, body, offset, size, face); err != nil {
 			return nil, err
 		}
 		offset += len(text)
 	}
-	return l.wordRunLinesWithFirstWidth(styled.text(pptTextPointSize(paragraphSize)), width, firstWidth)
+	return l.wordRunLinesWithFirstWidth(styled.text(blankSize), width, firstWidth)
 }
 
 func (l *layout) appendPPTText(styled *wordRunBuilder, text, body string, offset int, size float64, face legacydoc.FontFace) error {
@@ -239,7 +239,8 @@ func (l *layout) pptBullet(paragraph pptParagraph, label string, theme pptTableT
 		}, label)
 	}
 	c := inherited.withStyle(theme, style.Default).Color
-	mark := wordRunBuilder{foreground: color.NRGBA{R: c.r, G: c.g, B: c.b, A: 255}}
+	var mark wordRunBuilder
+	mark.foreground = color.NRGBA{R: c.r, G: c.g, B: c.b, A: 255}
 	if err := l.appendWordText(&mark, label, size, legacydoc.DefaultFont); err != nil {
 		return pptBulletMark{}, err
 	}
@@ -249,7 +250,7 @@ func (l *layout) pptBullet(paragraph pptParagraph, label string, theme pptTableT
 }
 
 func pptTextPointSize(size int) float64 {
-	return max(4, min(200, float64(size)/100))
+	return max(1, min(200, float64(size)/100))
 }
 
 func pptInset(value *int64, fallback float64) float64 {

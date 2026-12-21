@@ -273,21 +273,89 @@ func (l *layout) chartDateLabels(scale *chartDateScale, ticks []chartDateTick, l
 	return labels, widest, nil
 }
 
-func (l *layout) planChartDateTicks(scale *chartDateScale, length float64, vertical bool) ([]chartDateTick, []chartDateLabel, float64, error) {
-	ticks := scale.dateTicks(int(length / (chartDateLabelSize + chartDateLabelGap)))
-	labels, widest, err := l.chartDateLabels(scale, ticks, length, vertical)
-	if err != nil {
-		return nil, nil, 0, err
+type chartDatePlan struct {
+	ticks      []chartDateTick
+	labels     []chartDateLabel
+	widest     float64
+	tiltHeight float64
+}
+
+// A 45 degree label uses the diagonal of its text box below the plot.
+// Only tilt when the unthinned dates fit without crowding either axis.
+// Keep the decision independent of page clipping so a split chart has
+// the same plot and ticks on both sheets.
+func (p chartDatePlan) diagonalHeight(plotHeight float64) float64 {
+	if len(p.labels) < 2 {
+		return 0
 	}
-	required := widest
+	gap := math.Inf(1)
+	for i := 1; i < len(p.labels); i++ {
+		gap = min(gap, p.labels[i].center-p.labels[i-1].center)
+	}
+	width := p.widest * chartDateLabelSize / chartDateMinSize
+	if gap >= width+chartDateLabelGap || gap < (chartDateLabelSize+chartDateLabelGap)*math.Sqrt2 {
+		return 0
+	}
+	height := (width+chartDateLabelSize+2)/math.Sqrt2 + 3
+	if height > plotHeight/3 || height <= 12 {
+		return 0
+	}
+	return height - 12
+}
+
+func (l *layout) planChartDateTicks(scale *chartDateScale, length, plotHeight float64, vertical bool) (chartDatePlan, error) {
+	p := chartDatePlan{ticks: scale.dateTicks(int(length / (chartDateLabelSize + chartDateLabelGap)))}
+	var err error
+	p.labels, p.widest, err = l.chartDateLabels(scale, p.ticks, length, vertical)
+	if err != nil {
+		return chartDatePlan{}, err
+	}
+	required := p.widest
 	if vertical {
 		required = chartDateLabelSize + 2
+	} else if p.tiltHeight = p.diagonalHeight(plotHeight); p.tiltHeight > 0 {
+		return p, nil
 	}
-	if fit := int(length / (required + chartDateLabelGap)); scale.settings.Major == 0 && len(ticks) > fit+1 {
-		ticks = scale.dateTicks(fit)
-		labels, widest, err = l.chartDateLabels(scale, ticks, length, vertical)
+	if fit := int(length / (required + chartDateLabelGap)); scale.settings.Major == 0 && len(p.ticks) > fit+1 {
+		p.ticks = scale.dateTicks(fit)
+		p.labels, p.widest, err = l.chartDateLabels(scale, p.ticks, length, vertical)
 	}
-	return ticks, labels, widest, err
+	return p, err
+}
+
+func (l *layout) drawDiagonalDates(plan chartDatePlan, plot chartRect, bounds chartLabelBounds) error {
+	if err := l.setFont(chartDateLabelSize); err != nil {
+		return err
+	}
+	l.pdf.SetTextColor(45, 57, 69)
+	y := plot.y + plot.h + 3
+	const lineHeight = chartDateLabelSize + 2
+	next := bounds.left
+	for _, label := range plan.labels {
+		x := plot.x + label.center
+		if x < bounds.left || x >= bounds.right {
+			continue
+		}
+		width, err := l.pdf.MeasureTextWidth(label.text)
+		if err != nil {
+			return err
+		}
+		// A pane boundary can cut the descending end of the label.
+		// Shift the whole text box inside its owning pane.
+		first, last := max(next, bounds.left+width/math.Sqrt2), bounds.right-lineHeight/math.Sqrt2
+		if first > last {
+			continue
+		}
+		x = min(last, max(x, first))
+		next = x + (chartDateLabelSize+chartDateLabelGap)*math.Sqrt2
+		l.pdf.Rotate(45, x, y)
+		err = l.line(label.text, x-width, y, lineHeight)
+		l.pdf.RotateReset()
+		if err != nil {
+			return err
+		}
+	}
+	return nil
 }
 
 func (l *layout) printChartDateLabel(text string, x, y, width float64, rightAligned bool) error {
@@ -322,8 +390,8 @@ func (l *layout) printChartDateLabel(text string, x, y, width float64, rightAlig
 	return l.line(text, x, y, size+2)
 }
 
-func (l *layout) drawChartDateTicks(scale *chartDateScale, ticks []chartDateTick, dateLabels []chartDateLabel, plot, area chartRect, labelWidth float64, horizontal bool, labels chartLabelBounds) error {
-	for _, tick := range ticks {
+func (l *layout) drawChartDateTicks(scale *chartDateScale, plan chartDatePlan, plot, area chartRect, labelWidth float64, horizontal bool, labels chartLabelBounds) error {
+	for _, tick := range plan.ticks {
 		position := scale.tickPosition(tick.serial)
 		if horizontal {
 			y := plot.y + position*plot.h
@@ -333,20 +401,23 @@ func (l *layout) drawChartDateTicks(scale *chartDateScale, ticks []chartDateTick
 			l.pdf.Line(x, y, x, y+2)
 		}
 	}
+	if plan.tiltHeight > 0 {
+		return l.drawDiagonalDates(plan, plot, labels)
+	}
 	if horizontal {
 		if plot.x < labels.left || plot.x >= labels.right {
 			return nil
 		}
 		x := max(area.x, labels.left)
 		width := min(area.x+labelWidth-3, labels.right) - x
-		for _, slot := range chartDateLabelSlots(dateLabels, -5, plot.h+5) {
+		for _, slot := range chartDateLabelSlots(plan.labels, -5, plot.h+5) {
 			if err := l.printChartDateLabel(slot.text, x, plot.y+slot.center-4, width, true); err != nil {
 				return err
 			}
 		}
 		return nil
 	}
-	for _, slot := range chartDateLabelSlots(dateLabels, labels.left-plot.x, labels.right-plot.x) {
+	for _, slot := range chartDateLabelSlots(plan.labels, labels.left-plot.x, labels.right-plot.x) {
 		width := min(slot.end-slot.start, slot.extent*chartDateLabelSize/chartDateMinSize)
 		start := max(slot.start, min(slot.center-width/2, slot.end-width))
 		if err := l.printChartDateLabel(slot.text, plot.x+start, plot.y+plot.h+2, width, false); err != nil {

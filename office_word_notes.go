@@ -2,7 +2,6 @@ package docconvert
 
 import (
 	"fmt"
-	"image/color"
 	"strings"
 
 	"github.com/hanxi/docconvert/internal/legacydoc"
@@ -92,8 +91,7 @@ func (n *wordNoteLayout) referenceText(block legacydoc.Block, size float64) (wor
 		for at < stop {
 			end, points := stop, size
 			face := legacydoc.DefaultFont
-			decorated.ignoreLineHeight = false
-			decorated.foreground = color.NRGBA{}
+			decorated.useWordStyle(legacydoc.FontSizeRun{})
 			if len(block.FontSizes) != 0 {
 				if run >= len(block.FontSizes) || block.FontSizes[run].End <= at {
 					return ErrInvalidOfficeDocument
@@ -101,13 +99,19 @@ func (n *wordNoteLayout) referenceText(block legacydoc.Block, size float64) (wor
 				style := block.FontSizes[run]
 				end = min(end, style.End)
 				face = style.Face
-				decorated.ignoreLineHeight = style.IgnoreLineHeight
-				decorated.foreground = style.Foreground
+				decorated.useWordStyle(style)
 				if style.Size != 0 {
 					points = style.Size
 				}
 				if end == style.End {
 					run++
+				}
+				if style.Picture != nil {
+					if err := n.appendWordPicture(&decorated, block, style.Picture, points); err != nil {
+						return err
+					}
+					at = end
+					continue
 				}
 			}
 			if err := n.appendWordParagraphText(&decorated, block.Text[at:end], points, face, block.DefaultTab > 0); err != nil {
@@ -137,8 +141,7 @@ func (n *wordNoteLayout) referenceText(block legacydoc.Block, size float64) (wor
 		if marker == "" || strings.ContainsRune(marker, '\n') {
 			return wordRunText{}, nil, fmt.Errorf("%w: invalid Word note marker", legacydoc.ErrUnsupportedLayout)
 		}
-		decorated.ignoreLineHeight = false
-		decorated.foreground = color.NRGBA{}
+		decorated.useWordStyle(legacydoc.FontSizeRun{})
 		if err := decorated.append(marker, 8, 2.5, legacydoc.DefaultFont); err != nil {
 			return wordRunText{}, nil, err
 		}
@@ -178,7 +181,7 @@ func (n *wordNoteLayout) paragraph(block legacydoc.Block) error {
 		if err != nil {
 			return err
 		}
-		lineHeight := block.LineHeight(line.size, 1.45)
+		lineHeight := line.bodyHeight(block)
 		if err := n.reserveLine(lineHeight, lineMarkers); err != nil {
 			return err
 		}
@@ -346,7 +349,7 @@ func (n *wordNoteLayout) noteLines(note wordNote) ([]wordNoteLine, error) {
 			return nil, err
 		}
 		for i, line := range wrapped {
-			item := wordNoteLine{wordRunLine: line, height: block.LineHeight(line.size, 1.45), align: block.Alignment}
+			item := wordNoteLine{wordRunLine: line, height: line.bodyHeight(block), align: block.Alignment}
 			if i == 0 {
 				item.before = wordSpaceBefore(blocks, idx)
 			}

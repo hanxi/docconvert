@@ -100,6 +100,7 @@ func (l *layout) measureWordTabbedRunLine(text wordRunText, span officeLine) (wo
 			result.fragments = append(result.fragments, part.fragments...)
 			result.width += part.width
 			result.size = max(result.size, part.size)
+			result.pictureHeight = max(result.pictureHeight, part.pictureHeight)
 		}
 		if end < span.end {
 			advance := tabs.advance(result.width, end)

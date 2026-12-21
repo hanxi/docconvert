@@ -10,9 +10,14 @@ import (
 
 const ppt4FrameSize = 32
 
+type ppt4Placeholders struct {
+	frames [2]uint16 // Title and body frame indices, 0xffff when absent.
+	master bool
+}
+
 // ppt4FrameAndTextElements joins the positioned text blocks back to their
 // frames and emits supported basic frames in their recorded drawing order.
-func ppt4FrameAndTextElements(frames, formats, polygonData []byte, blocks []ppt4TextBlock, originX, originY float64, palette []byte, order binary.ByteOrder, version uint32, picture func(uint16) officeart.Picture, masterPlaceholders *[2]uint16) []Element {
+func ppt4FrameAndTextElements(frames, formats, polygonData []byte, blocks []ppt4TextBlock, originX, originY float64, palette []byte, order binary.ByteOrder, version uint32, picture func(uint16) officeart.Picture, slots *ppt4Placeholders) []Element {
 	used := make([]bool, len(blocks))
 	var elements []Element
 	mac := order == binary.BigEndian
@@ -47,7 +52,8 @@ func ppt4FrameAndTextElements(frames, formats, polygonData []byte, blocks []ppt4
 			if frameType == 2 {
 				polygon = polygons.next(order)
 			}
-			if masterPlaceholders != nil && (uint16(frameIndex) == masterPlaceholders[0] || uint16(frameIndex) == masterPlaceholders[1]) {
+			placeholder := slots != nil && (uint16(frameIndex) == slots.frames[0] || uint16(frameIndex) == slots.frames[1])
+			if placeholder && slots.master {
 				continue
 			}
 			if frameType > 3 {
@@ -115,11 +121,19 @@ func ppt4FrameAndTextElements(frames, formats, polygonData []byte, blocks []ppt4
 			frameStart := len(elements)
 			if hasText {
 				for index, block := range blocks {
-					if used[index] || block.Text == "" ||
-						!ppt4FrameMatchesText(block.Bounds, originX+left, originY+top, width, height, masterPlaceholders != nil) {
+					if used[index] || block.Text == "" {
 						continue
 					}
-					elements = append(elements, ppt4TextElement(block))
+					// An inset title/body rectangle identifies a placeholder
+					// but keeps its own text-layer stacking order. Moving the
+					// text down into the frame layer can hide it behind art.
+					if placeholder && ppt4FrameMatchesText(block.Bounds, originX+left, originY+top, width, height, true) {
+						blocks[index].fitPlaceholder = true
+					}
+					if !ppt4FrameMatchesText(block.Bounds, originX+left, originY+top, width, height, slots != nil && slots.master) {
+						continue
+					}
+					elements = append(elements, ppt4TextElement(blocks[index]))
 					used[index] = true
 					break
 				}
@@ -179,7 +193,7 @@ func ppt4FrameAndTextElements(frames, formats, polygonData []byte, blocks []ppt4
 			elements = reordered
 		}
 	}
-	if masterPlaceholders != nil {
+	if slots != nil && slots.master {
 		// Unowned master text can include title and body prompts.
 		return elements
 	}

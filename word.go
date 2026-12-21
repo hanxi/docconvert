@@ -11,15 +11,18 @@ import (
 	"fmt"
 	"image"
 	"io"
+	"path"
 	"strings"
 
 	"github.com/go-fonts/dejavu/dejavusansbold"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
+	"github.com/hanxi/docconvert/internal/officeart"
 	docx "github.com/hanxi/docx2pdf-go"
 	"golang.org/x/image/font/sfnt"
 )
 
-func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, font []byte, fontPath string, fallbackFont []byte, fallbackPath string, warnings map[OfficeWarning]bool, resolveFont func(string, bool, bool) []byte) error {
+func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, warnings map[OfficeWarning]bool) error {
+	font, fallbackFont := c.font, c.fontFallback
 	face, err := sfnt.Parse(font)
 	if err != nil {
 		return fmt.Errorf("load application font: %w", err)
@@ -28,11 +31,21 @@ func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[stri
 	if err != nil {
 		return fmt.Errorf("load application fallback font: %w", err)
 	}
+	vectors := make(map[string][]byte)
+	vectorBudget := 128 << 20
 	for name, file := range files {
 		switch {
 		case strings.HasPrefix(name, "word/media/"):
-			if err := checkWordImage(ctx, file); err != nil {
+			vector, err := wordImage(ctx, file, font, warnings)
+			if err != nil {
 				return err
+			}
+			if len(vector) > vectorBudget {
+				return ErrOfficeTooLarge
+			}
+			if len(vector) > 0 {
+				vectorBudget -= len(vector)
+				vectors[strings.TrimPrefix(name, "word/")] = vector
 			}
 		case name == "word/document.xml" ||
 			(strings.HasPrefix(name, "word/") && strings.HasSuffix(name, ".xml") &&
@@ -43,12 +56,12 @@ func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[stri
 			}
 		}
 	}
-	name, closeFont, err := openWordFont(font, fontPath)
+	name, closeFont, err := openWordFont(font, c.fontPath)
 	if err != nil {
 		return err
 	}
 	defer closeFont()
-	fallbackName, closeFallback, err := openWordFont(fallbackFont, fallbackPath)
+	fallbackName, closeFallback, err := openWordFont(fallbackFont, c.fontFallbackPath)
 	if err != nil {
 		return fmt.Errorf("open DOCX fallback font: %w", err)
 	}
@@ -65,26 +78,44 @@ func renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[stri
 	defer closeItalic()
 
 	return docx.ConvertReaderContext(ctx, src, size, contextWriter{ctx, dst}, docx.Options{
-		FontRegular:  name,
-		FontBold:     boldName,
-		FontItalic:   italicName,
-		FontFallback: name,
-		FontSymbol:   fallbackName,
-		ResolveFont:  resolveFont,
+		VectorImages:        vectors,
+		FontRegular:         name,
+		FontBold:            boldName,
+		FontItalic:          italicName,
+		FontFallback:        name,
+		FontSymbol:          fallbackName,
+		ResolveFont:         c.resolveDOCXFont,
+		ResolveFallbackBold: func() []byte { return c.resolveSubstituteFont("notosanssc", "Bold") },
 	})
 }
 
-func checkWordImage(ctx context.Context, file *zip.File) error {
+func wordImage(ctx context.Context, file *zip.File, font []byte, warnings map[OfficeWarning]bool) ([]byte, error) {
 	data, err := readFile(ctx, file, 32<<20)
 	if err != nil {
-		return err
+		return nil, err
 	}
 	cfg, _, err := image.DecodeConfig(bytes.NewReader(data))
 	if err == nil && (cfg.Width <= 0 || cfg.Height <= 0 || cfg.Width > 16000 || cfg.Height > 16000 ||
 		cfg.Width > 16_000_000/cfg.Height) {
-		return ErrOfficeImageTooLarge
+		return nil, ErrOfficeImageTooLarge
 	}
-	return nil
+	if err == nil {
+		return nil, nil
+	}
+	var picture officeart.Picture
+	switch strings.ToLower(path.Ext(file.Name)) {
+	case ".wmf", ".emf":
+		picture, err = officeart.DecodeWindowsMetafile(ctx, data, font)
+	case ".pict", ".pct":
+		picture, err = officeart.DecodePICT(ctx, data)
+	default:
+		return nil, nil
+	}
+	if err != nil || len(picture.Vector) == 0 {
+		warnings[OfficeLayoutChanged] = true
+		return nil, ctx.Err()
+	}
+	return picture.Vector, nil
 }
 
 func checkWordXML(ctx context.Context, file *zip.File, font, fallback *sfnt.Font, warnings map[OfficeWarning]bool) error {

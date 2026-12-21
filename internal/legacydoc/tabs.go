@@ -21,6 +21,14 @@ type TabStop struct {
 	Alignment TabAlignment
 }
 
+func (b *Block) applyHangingTab(leftTwips int16) {
+	// A hanging paragraph without explicit stops aligns text after the
+	// marker with the continuation, even if the default interval is shorter.
+	if len(b.Tabs) == 0 && b.LeftIndent > b.FirstIndent {
+		b.Tabs = []TabStop{{Position: leftTwips, Alignment: TabLeft}}
+	}
+}
+
 type tabRemoval struct {
 	position, tolerance int
 }

@@ -65,6 +65,7 @@ func (l *layout) drawLegacySlideElement(box legacyppt.Element, background *legac
 			shift = max(0, box.Height-needed)
 		}
 	}
+	l.separateLegacySlideFooters(&box, shift, lines)
 	extent := box.Style.StrokeWidth
 	if box.Line != nil {
 		extent = decoratedLineExtent(box.Line, extent)
@@ -493,20 +494,20 @@ func (l *layout) measureSlideTextRuns(body string, runs []legacyppt.TextRun, spa
 
 func legacySlideFontFace(family string, style uint16) legacydoc.FontFace {
 	switch strings.ToLower(strings.TrimSpace(family)) {
-	case "arial", "arial mt", "helvetica", "helv", "liberation sans":
-		return [4]legacydoc.FontFace{legacydoc.LiberationSans, legacydoc.LiberationSansBold, legacydoc.LiberationSansItalic, legacydoc.LiberationSansBoldItalic}[style&3]
-	case "times", "times new roman", "tms rmn", "liberation serif":
-		return [4]legacydoc.FontFace{legacydoc.LiberationSerif, legacydoc.LiberationSerifBold, legacydoc.LiberationSerifItalic, legacydoc.LiberationSerifBoldItalic}[style&3]
+	case "helv", "tahoma":
+		family = "Arial"
+	case "times", "tms rmn":
+		family = "Times New Roman"
+	case "courier":
+		family = "Courier New"
 	case "arial black":
 		return [2]legacydoc.FontFace{legacydoc.DejaVuSansBold, legacydoc.DejaVuSansBoldOblique}[(style>>1)&1]
 	case "book antiqua", "palatino", "palatino linotype", "domitian", "tex gyre pagella":
 		return [4]legacydoc.FontFace{legacydoc.DomitianRoman, legacydoc.DomitianBold, legacydoc.DomitianItalic, legacydoc.DomitianBoldItalic}[style&3]
 	case "arial narrow", "liberation sans narrow", "tex gyre heros cn":
 		return [4]legacydoc.FontFace{legacydoc.HerosCondensed, legacydoc.HerosCondensedBold, legacydoc.HerosCondensedItalic, legacydoc.HerosCondensedBoldItalic}[style&3]
-	default:
-		// Preserve emphasis when the original font family has no mapped face.
-		return [4]legacydoc.FontFace{legacydoc.DefaultFont, legacydoc.DejaVuSansBold, legacydoc.DejaVuSansOblique, legacydoc.DejaVuSansBoldOblique}[style&3]
 	}
+	return officeTextFace(family, style&1 != 0, style&2 != 0)
 }
 
 func (l *layout) setLegacySlideGlyphFont(preferred legacydoc.FontFace, size float64, r rune) (legacydoc.FontFace, error) {
@@ -515,6 +516,9 @@ func (l *layout) setLegacySlideGlyphFont(preferred legacydoc.FontFace, size floa
 	}
 	if exists, _ := l.pdf.IsCurrFontContainGlyph(r); exists {
 		return preferred, nil
+	}
+	if l.useBoldCJK(preferred, r) {
+		return legacydoc.NotoSansSCBold, l.setWordFont(legacydoc.NotoSansSCBold, size)
 	}
 	if err := l.setFont(size); err != nil {
 		return legacydoc.DefaultFont, err

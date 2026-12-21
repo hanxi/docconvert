@@ -144,7 +144,8 @@ func (l *layout) renderLegacyWord(sections []legacydoc.Section, totalPages int) 
 			}
 			continue
 		}
-		for blockIndex, p := range section.Blocks {
+		for blockIndex := 0; blockIndex < len(section.Blocks); blockIndex++ {
+			p := section.Blocks[blockIndex]
 			fontSize, lineHeight := wordBodyMetrics(p)
 			if len(p.Cells) == 0 && p.Image.Empty() && len(p.Notes) == 0 && lineHeight > l.height-l.top-l.bottom {
 				return fmt.Errorf("%w: Word line spacing exceeds the printable area", legacydoc.ErrUnsupportedLayout)
@@ -506,8 +507,10 @@ func (l *layout) legacySlides(ctx context.Context, data []byte) error {
 				return fmt.Errorf("slide %d background: %w", slide.Number, err)
 			}
 		}
+		l.slideFooters = l.slideFooters[:0]
 		for j, inherited := range slide.MasterElements {
 			box := legacyppt.EarlyMasterFields(inherited, slide.Number, now)
+			box.Inherited = true
 			if err := l.drawLegacySlideElement(box, slide.Background); err != nil {
 				return fmt.Errorf("slide %d master shape %d (type %d): %w", slide.Number, j+1, box.Kind, err)
 			}

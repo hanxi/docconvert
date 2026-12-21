@@ -1,6 +1,10 @@
 package docconvert
 
-import "slices"
+import (
+	"slices"
+
+	"github.com/xuri/excelize/v2"
+)
 
 // A zero limit means that the axis may use as many pages as necessary.
 type sheetFitPages struct {
@@ -56,7 +60,8 @@ func (sheet *sheetPagination) preparePages(area cellRange, titleRows, titleCols 
 				return false
 			}
 			for _, cell := range pane.cells {
-				if len(cell.lines)+len(cell.richLines) > 0 {
+				index := cell.r.left + excelize.MaxColumns*(cell.r.top-1)
+				if len(cell.lines)+len(cell.richLines) > 0 || sheet.metadata.cellStyles[index] != 0 {
 					return false
 				}
 			}

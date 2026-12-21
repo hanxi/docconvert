@@ -106,7 +106,7 @@ func applyFlatWordCharacter(data []byte, word1 bool, base wordCharacterPropertie
 	// middle of a two-byte font code or size.
 	var chp [8]byte
 	copy(chp[:], data)
-	base.emphasis ^= chp[0] & 3 // Bold and italic toggle the inherited style.
+	base.emphasis ^= uint16(chp[0] & 3) // Bold and italic toggle the inherited style.
 	flags, fontOffset, fontMask, sizeMask := 2, 4, byte(2), byte(4)
 	if word1 {
 		flags, fontOffset, fontMask, sizeMask = 1, 2, 8, 16
@@ -133,13 +133,23 @@ func (d *document) characterFace(ch wordCharacterProperties) FontFace {
 	if d.earlyWordUsesCondensedSans(ch.font) {
 		return [...]FontFace{HerosCondensed, HerosCondensedBold, HerosCondensedItalic, HerosCondensedBoldItalic}[ch.emphasis&3]
 	}
-	if d.earlyWordUsesSerif(ch.font) {
+	name := d.fontName(ch.font)
+	if d.earlyWordUsesSerif(ch.font) || name == "times new roman" || name == "liberation serif" {
 		return [...]FontFace{LiberationSerif, LiberationSerifBold, LiberationSerifItalic, LiberationSerifBoldItalic}[ch.emphasis&3]
 	}
-	if d.earlyWordUsesSans(ch.font) {
+	if d.earlyWordUsesSans(ch.font) || name == "arial" || name == "liberation sans" {
 		return [...]FontFace{LiberationSans, LiberationSansBold, LiberationSansItalic, LiberationSansBoldItalic}[ch.emphasis&3]
 	}
-	switch ch.emphasis {
+	if name == "courier new" || name == "liberation mono" {
+		return [...]FontFace{LiberationMono, LiberationMonoBold, LiberationMonoItalic, LiberationMonoBoldItalic}[ch.emphasis&3]
+	}
+	switch name {
+	case "calibri", "calibri light", "carlito":
+		return Carlito + FontFace(ch.emphasis&3)
+	case "cambria", "caladea":
+		return Caladea + FontFace(ch.emphasis&3)
+	}
+	switch ch.emphasis & 3 {
 	case 1:
 		return DejaVuSansBold
 	case 2:

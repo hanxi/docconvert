@@ -33,6 +33,9 @@ const (
 )
 
 type layout struct {
+	slideFooters             legacySlideFooters
+	resolveFont              DOCXFontResolver
+	substituteFonts          map[legacydoc.FontFace]officeFont
 	ctx                      context.Context
 	pdf                      gopdf.GoPdf
 	font                     *gopdf.FontContainer
@@ -71,6 +74,7 @@ func (c *OfficeConverter) newLayout(ctx context.Context, warnings map[OfficeWarn
 	l, err := newOfficeLayout(ctx, warnings, font)
 	if err == nil {
 		l.fontData = c.font
+		l.resolveFont = c.resolveSubstituteFont
 	}
 	return l, err
 }
@@ -326,8 +330,9 @@ func fitOfficeLine(line string, width float64, lineStart int, atoms map[int]int,
 		}
 		if i > 0 && measured+advance > width {
 			end = i
-			forced = r != ' ' && r != '\t'
-			if lastSpace > 0 && r != '\t' {
+			forced = r != ' ' && r != '\t' && r != '\ufffc'
+			// If only the separator overflows, the preceding word still fits.
+			if forced && lastSpace > 0 {
 				end = lastSpace
 				forced = false
 			}
@@ -336,6 +341,8 @@ func fitOfficeLine(line string, width float64, lineStart int, atoms map[int]int,
 		measured += advance
 		if r == ' ' || r == '\t' {
 			lastSpace = i
+		} else if r == '\ufffc' {
+			lastSpace = i + size // May break immediately after an inline object.
 		}
 		i += size
 	}

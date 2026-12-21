@@ -77,7 +77,13 @@ func (l *layout) chartRadar(chart sheetplot.Chart, area chartRect) error {
 		ring[count] = ring[0]
 		l.pdf.Polygon(ring, "D")
 	}
-	for i, series := range chart.Series {
+	for k := range chart.Series {
+		i := k
+		if chart.FillRadar {
+			// Paint the first legend entry on top of the other areas.
+			i = len(chart.Series) - 1 - k
+		}
+		series := chart.Series[i]
 		if err := l.ctx.Err(); err != nil {
 			return err
 		}
@@ -96,10 +102,12 @@ func (l *layout) chartRadar(chart sheetplot.Chart, area chartRect) error {
 			return err
 		}
 	}
-	labelStep := max(1, int(math.Ceil(float64(len(ticks)-1)*14/radius)))
+	const tickSize = 6
+	// chartText reserves two points of leading above the font size.
+	labelStep := max(1, int(math.Ceil(float64(len(ticks)-1)*(tickSize+2)/radius)))
 	for i := 0; i < len(ticks); i += labelStep {
 		y := center.Y - radius*scale.unit(ticks[i]) - 4
-		if err := l.chartText(chartTickLabel(ticks[i]), center.X+3, y, sideLabels, 6, "left"); err != nil {
+		if err := l.chartText(chartTickLabel(ticks[i]), center.X+3, y, sideLabels, tickSize, "left"); err != nil {
 			return err
 		}
 	}
@@ -131,16 +139,19 @@ func (l *layout) drawRadarSeries(chart sheetplot.Chart, series sheetplot.ChartSe
 	l.pdf.SetFillColor(color[0], color[1], color[2])
 	l.pdf.SetLineWidth(1)
 	span := chart.EmptyCells == "span"
-	if chart.FillRadar && len(points) >= 3 && (len(points) == count || span) {
-		l.pdf.SaveGraphicsState()
-		err := l.pdf.SetTransparency(gopdf.Transparency{Alpha: .45, BlendModeType: gopdf.NormalBlendMode})
-		if err == nil {
-			l.pdf.Polygon(append(points, points[0]), "F")
-			l.pdf.ClearTransparency()
+	filled := chart.FillRadar && len(points) >= 3 && (len(points) == count || span)
+	if filled && series.FillTransparency < 1 {
+		if series.FillTransparency > 0 {
+			l.pdf.SaveGraphicsState()
+			if err := l.pdf.SetTransparency(gopdf.Transparency{Alpha: 1 - series.FillTransparency, BlendModeType: gopdf.NormalBlendMode}); err != nil {
+				l.pdf.RestoreGraphicsState()
+				return err
+			}
 		}
-		l.pdf.RestoreGraphicsState()
-		if err != nil {
-			return err
+		l.pdf.Polygon(append(points, points[0]), "F")
+		if series.FillTransparency > 0 {
+			l.pdf.ClearTransparency()
+			l.pdf.RestoreGraphicsState()
 		}
 	}
 	for i, current := range points {
@@ -149,7 +160,7 @@ func (l *layout) drawRadarSeries(chart sheetplot.Chart, series sheetplot.ChartSe
 		if i == 0 && len(points) == 2 && (span || indices[1] == indices[0]+1) {
 			connect = false // The second vertex draws the same segment.
 		}
-		if connect {
+		if connect && !filled {
 			start := points[previous]
 			l.pdf.Line(start.X, start.Y, current.X, current.Y)
 		}

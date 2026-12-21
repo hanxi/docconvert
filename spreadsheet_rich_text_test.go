@@ -10,9 +10,35 @@ import (
 
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/xuri/excelize/v2"
 	"golang.org/x/image/font/gofont/goregular"
 )
+
+func TestXLSXRunFamilyAndStyleOverrides(t *testing.T) {
+	base := &excelize.Font{Family: "Calibri Light", Bold: true}
+	var run xlsxRichRun
+	if got := run.face(base); got != legacydoc.CarlitoBold {
+		t.Errorf("inherited bold = %v", got)
+	}
+	run.Style.Italic = &xlsxRunFlag{}
+	run.Style.Family.Name = "Cambria"
+	if got := run.face(base); got != legacydoc.CaladeaBoldItalic {
+		t.Errorf("overridden font and italic = %v", got)
+	}
+	run.Style.Bold = &xlsxRunFlag{Value: "0"}
+	if got := run.face(base); got != legacydoc.CaladeaItalic {
+		t.Errorf("disabled bold = %v", got)
+	}
+	run.Style.Family.Name = "Arial"
+	if got := run.face(base); got != legacydoc.LiberationSansItalic {
+		t.Errorf("Arial italic = %v", got)
+	}
+	run.Style.Family.Name = "Unknown"
+	if got := run.face(base); got != legacydoc.DejaVuSansOblique {
+		t.Errorf("unknown italic = %v", got)
+	}
+}
 
 func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 	book := excelize.NewFile()
@@ -71,8 +97,8 @@ func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 		size float64
 		rgb  [3]uint8
 	}{
-		"Bold":        {"DejaVuSans-Bold", 14, [3]uint8{192, 0, 0}},
-		"Small":       {"DejaVuSans-Oblique", 8, [3]uint8{0, 112, 192}},
+		"Bold":        {"carlito-Bold", 14, [3]uint8{192, 0, 0}},
+		"Small":       {"carlito-Italic", 8, [3]uint8{0, 112, 192}},
 		"Plain":       {"", 0, [3]uint8{0, 0, 0}},
 		"Inline":      {"DejaVuSansMono", 12, [3]uint8{0, 112, 0}},
 		"Cell color":  {"DejaVuSans-Bold", 11, [3]uint8{0, 128, 0}},
@@ -109,8 +135,14 @@ func TestXLSXRichTextPreservesSearchableRunsAndVectorDecoration(t *testing.T) {
 				continue
 			}
 			baseline[label] = run.Glyphs[0].Origin.Y
-			if expect.font != "" && (run.Font == nil || !strings.HasSuffix(run.Font.BaseFont, expect.font) || math.Abs(run.Size-expect.size) > .1) {
-				t.Errorf("%s font or size changed: %v %g", label, run.Font, run.Size)
+			if expect.font != "" {
+				var actual string
+				if run.Font != nil {
+					actual = run.Font.BaseFont
+				}
+				if !strings.HasSuffix(actual, expect.font) || math.Abs(run.Size-expect.size) > .1 {
+					t.Errorf("%s has %q at %g pt, want %q at %g pt", label, actual, run.Size, expect.font, expect.size)
+				}
 			}
 			if !matchColor(run.Fill, expect.rgb) {
 				t.Errorf("%s color = %v, want %v", label, run.Fill.RGBA, expect.rgb)
@@ -157,6 +189,7 @@ func TestSpreadsheetOrdinaryCellFontColors(t *testing.T) {
 				"This one is red":    {1, 0, 0, 1},
 				"Start of 2nd sheet": {0, 0, 0, 1},
 			}
+			yellow, bold := false, false
 			for i := 0; i < doc.NumPages(); i++ {
 				page, err := doc.Page(i)
 				if err != nil {
@@ -167,6 +200,9 @@ func TestSpreadsheetOrdinaryCellFontColors(t *testing.T) {
 					t.Fatal(err)
 				}
 				for _, item := range list.Items {
+					if path, ok := item.(*displaylist.Path); ok && i == 1 && path.Fill != nil && path.Fill.RGBA == [4]float64{1, 1, 0, 1} {
+						yellow = true
+					}
 					run, ok := item.(*displaylist.TextRun)
 					if !ok {
 						continue
@@ -176,6 +212,9 @@ func TestSpreadsheetOrdinaryCellFontColors(t *testing.T) {
 						text.WriteString(glyph.Text)
 					}
 					label := strings.TrimSpace(text.String())
+					if i == 1 && strings.Contains(label, "bold blue") && run.Font != nil && strings.Contains(run.Font.BaseFont, "Bold") && run.Fill.RGBA[2] > run.Fill.RGBA[0] {
+						bold = true
+					}
 					if expected, ok := want[label]; ok {
 						if run.Fill.RGBA != expected {
 							t.Errorf("%q color = %v, want %v", label, run.Fill.RGBA, expected)
@@ -183,6 +222,9 @@ func TestSpreadsheetOrdinaryCellFontColors(t *testing.T) {
 						delete(want, label)
 					}
 				}
+			}
+			if !yellow || !bold {
+				t.Errorf("missing page 2 styles, yellow fill %v bold blue %v", yellow, bold)
 			}
 			if len(want) != 0 {
 				t.Fatalf("missing searchable text: %v", want)

@@ -99,8 +99,8 @@ func readPowerPoint34(ctx context.Context, stream []byte, version uint32) ([]Sli
 // each slide's text zone. It avoids treating master text and unrelated strings
 // in the PP40 heap as slide content. The older whole-stream text recovery is
 // retained for damaged presentations whose zone graph cannot be followed.
-func ppt4DocumentSlides(ctx context.Context, stream []byte, file ppt4Stream) ([]Slide, bool) {
-	zone := func(id uint32) []byte {
+func (file ppt4Stream) zoneReader(stream []byte) func(uint32) []byte {
+	return func(id uint32) []byte {
 		if uint64(id) >= uint64(len(file.zones)) {
 			return nil
 		}
@@ -110,6 +110,10 @@ func ppt4DocumentSlides(ctx context.Context, stream []byte, file ppt4Stream) ([]
 		}
 		return stream[z.start : z.start+z.length]
 	}
+}
+
+func ppt4DocumentSlides(ctx context.Context, stream []byte, file ppt4Stream) ([]Slide, bool) {
+	zone := file.zoneReader(stream)
 	readU16 := func(data []byte, offset int) uint16 {
 		if offset < 0 || offset+2 > len(data) {
 			return 0
@@ -186,7 +190,7 @@ func ppt4DocumentSlides(ctx context.Context, stream []byte, file ppt4Stream) ([]
 				}
 				placeholders := [2]uint16{readU16(masterContent, 14), readU16(masterContent, 16)}
 				master = ppt4FrameAndTextElements(zone(readU32(masterContent, 4)), zone(readU32(masterContent, 30)), zone(readU32(masterContent, 34)),
-					blocks, originX, originY, masterPalette, file.order, version, picture, &placeholders)
+					blocks, originX, originY, masterPalette, file.order, version, picture, &ppt4Placeholders{frames: placeholders, master: true})
 			}
 		}
 	}
@@ -234,7 +238,7 @@ func ppt4DocumentSlides(ctx context.Context, stream []byte, file ppt4Stream) ([]
 			page.Background = &Background{Color: color}
 		}
 		formats := zone(readU32(content, 30))
-		page.Elements = ppt4FrameAndTextElements(frameZone, formats, zone(readU32(content, 34)), blocks, originX, originY, colorScheme, file.order, version, picture, nil)
+		page.Elements = ppt4FrameAndTextElements(frameZone, formats, zone(readU32(content, 34)), blocks, originX, originY, colorScheme, file.order, version, picture, &ppt4Placeholders{frames: [2]uint16{readU16(content, 14), readU16(content, 16)}})
 		if mac && (textID != 0 && len(textZone) < 14 || !structured && len(textZone) > 14) {
 			return nil, false
 		}
@@ -258,11 +262,12 @@ func ppt4DocumentSlides(ctx context.Context, stream []byte, file ppt4Stream) ([]
 // blocks are retained while decoding because they delimit records and carry
 // their own saved text rectangle even when there is no visible text.
 type ppt4TextBlock struct {
-	Text       string
-	Bounds     ppt4TextBox
-	Paragraphs []TextParagraph
-	noWrap     bool
-	anchor     uint32
+	fitPlaceholder bool
+	Text           string
+	Bounds         ppt4TextBox
+	Paragraphs     []TextParagraph
+	noWrap         bool
+	anchor         uint32
 }
 
 type ppt4CharacterStyle struct {
@@ -554,7 +559,7 @@ func ppt4TextElement(block ppt4TextBlock) Element {
 		paragraphs = ppt4TextParagraphs(nil, block.Text, nil, nil, charmap.Windows1252)
 	}
 	return Element{
-		Text: block.Text, TextBox: &TextBox{AllowOverflow: true, NoWrap: block.noWrap, Anchor: block.anchor, Paragraphs: paragraphs},
+		Text: block.Text, TextBox: &TextBox{AllowOverflow: true, FitPlaceholder: block.fitPlaceholder, NoWrap: block.noWrap, Anchor: block.anchor, Paragraphs: paragraphs},
 		Kind: shapeTextBox, Width: block.Bounds.width, Height: block.Bounds.height,
 		Transform: slidegeom.Translate(block.Bounds.left, block.Bounds.top),
 	}

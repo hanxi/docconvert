@@ -137,7 +137,7 @@ func TestPPTXTableWrapsStyledRunsAndKeepsSearchableText(t *testing.T) {
 		t.Fatal(err)
 	}
 	deck := map[string]packageTarget{"theme": {path: "ppt/theme/theme.xml", kind: relationships + "/theme"}}
-	if err := l.pptSlide(files, slideName, false, deck, pptTableStyleList{}); err != nil {
+	if err := l.pptSlide(files, slideName, false, deck, pptTableStyleList{}, 1); err != nil {
 		t.Fatal(err)
 	}
 	var output bytes.Buffer

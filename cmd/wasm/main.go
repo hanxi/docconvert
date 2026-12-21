@@ -11,6 +11,9 @@ import (
 	"github.com/go-fonts/dejavu/dejavusansbold"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
 	"github.com/hanxi/docconvert"
+	"github.com/hanxi/docconvert/internal/legacydoc"
+	"github.com/hanxi/docconvert/internal/legacyppt"
+	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
 
@@ -19,17 +22,30 @@ func main() {
 	// defaults in the worker, where there is no writable configuration path.
 	api.DisableConfigDir()
 	js.Global().Set("cupsWebConvertOFD", js.FuncOf(convertOFD))
-	js.Global().Set("cupsWebConvertOffice", js.FuncOf(convertOffice))
+	js.Global().Set("cupsWebConvertOffice", officeTask(convertOffice))
 	js.Global().Set("cupsWebDOCXStyleFonts", js.FuncOf(docxStyleFonts))
-	js.Global().Set("cupsWebDOCXFontPlan", js.FuncOf(docxFontPlan))
-	js.Global().Set("cupsWebRegisterDOCXFonts", js.FuncOf(registerDOCXFonts))
+	js.Global().Set("cupsWebDOCFontPlan", officeFontPlan(func(src []byte) ([]string, error) {
+		return legacydoc.FontNames(src), nil
+	}))
+	js.Global().Set("cupsWebDOCXFontPlan", xmlFontPlan(docconvert.DOCXFontNames))
+	js.Global().Set("cupsWebXLSFontPlan", officeFontPlan(func(src []byte) ([]string, error) {
+		return legacyxls.FontNames(src), nil
+	}))
+	js.Global().Set("cupsWebXLSXFontPlan", xmlFontPlan(docconvert.XLSXFontNames))
+	js.Global().Set("cupsWebPPTFontPlan", officeFontPlan(func(src []byte) ([]string, error) {
+		return legacyppt.FontNames(src), nil
+	}))
+	js.Global().Set("cupsWebPPTXFontPlan", xmlFontPlan(docconvert.PPTXFontNames))
+	registerFonts := js.FuncOf(registerOfficeFonts)
+	js.Global().Set("cupsWebRegisterOfficeFonts", registerFonts)
+	js.Global().Set("cupsWebRegisterDOCXFonts", registerFonts)
 	js.Global().Set("cupsWebPreparePDF", js.FuncOf(preparePDF))
 	js.Global().Set("cupsWebScalePDF", js.FuncOf(scalePDF))
 	js.Global().Set("cupsWebConvertText", js.FuncOf(convertText))
 	js.Global().Set("cupsWebConvertPhotos", js.FuncOf(convertPhotos))
 	js.Global().Set("cupsWebReverseEvenPDF", js.FuncOf(reverseEvenPDF))
 	js.Global().Set("cupsWebWatermarkPDF", js.FuncOf(watermarkPDF))
-	js.Global().Set("cupsWebComposeDocuments", js.FuncOf(composeDocuments))
+	js.Global().Set("cupsWebComposeDocuments", officeTask(composeDocuments))
 	js.Global().Set("cupsWebRenderPDFPage", js.FuncOf(renderPDFPage))
 	select {}
 }
@@ -150,7 +166,7 @@ func documentResult(output []byte, pages int) map[string]any {
 	return map[string]any{"data": data, "pages": pages}
 }
 
-func convertOffice(_ js.Value, args []js.Value) any {
+func convertOffice(resolve docconvert.DOCXFontResolver, args []js.Value) any {
 	const maxInput = 64 << 20
 	const maxFontSize = 24 << 20
 	if (len(args) != 3 && len(args) != 4) || args[1].Type() != js.TypeString ||
@@ -169,7 +185,7 @@ func convertOffice(_ js.Value, args []js.Value) any {
 	js.CopyBytesToGo(source, args[0])
 	js.CopyBytesToGo(font, args[2])
 
-	converter := docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf").WithDOCXFonts(resolveDOCXFont)
+	converter := officeConverter(font, resolve)
 	var output bytes.Buffer
 	filename := ""
 	if len(args) == 4 {
@@ -232,7 +248,7 @@ func preparePDF(_ js.Value, args []js.Value) any {
 	return documentResult(output.Bytes(), pages)
 }
 
-func composeDocuments(_ js.Value, args []js.Value) any {
+func composeDocuments(resolve docconvert.DOCXFontResolver, args []js.Value) any {
 	if len(args) != 4 || !js.Global().Get("Array").Call("isArray", args[0]).Bool() ||
 		args[1].Type() != js.TypeString || args[2].Type() != js.TypeString ||
 		args[3].Type() != js.TypeObject || !args[3].InstanceOf(js.Global().Get("Uint8Array")) {
@@ -267,7 +283,7 @@ func composeDocuments(_ js.Value, args []js.Value) any {
 	}
 	font := make([]byte, args[3].Get("byteLength").Int())
 	js.CopyBytesToGo(font, args[3])
-	converter := docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf").WithDOCXFonts(resolveDOCXFont)
+	converter := officeConverter(font, resolve)
 	var output bytes.Buffer
 	changed, err := converter.ComposeDocuments(context.Background(), documents, args[1].String(), args[2].String(), &output)
 	if err != nil {

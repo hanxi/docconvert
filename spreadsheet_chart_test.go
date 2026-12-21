@@ -108,6 +108,35 @@ func TestChartDateAxisUsesMonthAndYearCoordinates(t *testing.T) {
 	}
 }
 
+func TestChartDateAxisTiltsWhenDailyLabelsCanFit(t *testing.T) {
+	layout, err := NewOfficeConverter(goregular.TTF, "").newLayout(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	scale := &chartDateScale{
+		chartScale: chartScale{min: 36525.5, max: 36540.5},
+		first:      36526,
+		settings:   sheetplot.ChartDateAxis{Between: true, LabelFormat: "m/d/yyyy"},
+	}
+	for _, tc := range []struct {
+		width, height  float64
+		vertical, tilt bool
+	}{
+		{245, 150, false, true},
+		{245, 40, false, false}, // keep enough height for the plot
+		{600, 150, false, false},
+		{245, 150, true, false},
+	} {
+		plan, err := layout.planChartDateTicks(scale, tc.width, tc.height, tc.vertical)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if (plan.tiltHeight > 0) != tc.tilt || tc.tilt && len(plan.labels) != 15 {
+			t.Errorf("axis %+v has %d labels, extra height %g", tc, len(plan.labels), plan.tiltHeight)
+		}
+	}
+}
+
 func TestChartDateLabelsUseReadableDisjointSlots(t *testing.T) {
 	labels := []chartDateLabel{
 		{text: "first", center: 3, extent: 18},
@@ -244,16 +273,42 @@ func TestLegacyScatterChartUsesSavedRoundMarkers(t *testing.T) {
 		if err != nil {
 			t.Fatal(err)
 		}
+		vertical, horizontal := make(map[int]bool), make(map[int]bool)
 		circles := 0
+		leftAxis, leftPoint := math.Inf(1), math.Inf(1)
 		for _, item := range list.Items {
 			path, ok := item.(*displaylist.Path)
+			if ok && path.Stroke != nil && len(path.Segments) == 2 && math.Abs(path.Line.Width-.25) < .01 && math.Abs(path.Stroke.RGBA[0]-192.0/255) < .005 {
+				if path.Bounds.Y1-path.Bounds.Y0 > 100 {
+					vertical[int(math.Round(path.Bounds.X0))] = true
+					leftAxis = min(leftAxis, path.Bounds.X0)
+				}
+				if path.Bounds.X1-path.Bounds.X0 > 100 {
+					horizontal[int(math.Round(path.Bounds.Y0))] = true
+				}
+			}
+			if ok && path.Stroke != nil && path.Fill == nil && path.Bounds.X1-path.Bounds.X0 > 5 && path.Bounds.Y1-path.Bounds.Y0 > 5 && len(path.Segments) == 2 {
+				t.Errorf("page %d: marker-only data acquired a connecting line", i+1)
+			}
 			if ok && len(path.Segments) >= 40 && isSampleColor(path.Fill) && isSampleColor(path.Stroke) &&
 				math.Abs(path.Bounds.X1-path.Bounds.X0-5) < .1 && math.Abs(path.Bounds.Y1-path.Bounds.Y0-5) < .1 {
 				circles++
+				leftPoint = min(leftPoint, (path.Bounds.X0+path.Bounds.X1)/2)
+				if path.Clip < 0 || path.Clip >= len(list.Clips) {
+					t.Fatal("missing chart frame clip")
+				}
+				left, right := visibleClipX(list.Clips[path.Clip])
+				if path.Bounds.X0 < left-.01 || path.Bounds.X1 > right+.01 {
+					t.Errorf("page %d: marker clipped at the edge of the plot: %v in %g..%g", i+1, path.Bounds, left, right)
+				}
 			}
 		}
-		if circles < 2 {
-			t.Errorf("page %d has %d matching 5 pt round turquoise markers", i+1, circles)
+		// Axis strokes coincide with the first gridlines.
+		if len(vertical) != 7 || len(horizontal) != 9 {
+			t.Errorf("page %d: expected 7 vertical and 9 horizontal gridline positions, got %d and %d", i+1, len(vertical), len(horizontal))
+		}
+		if circles != 3 || math.Abs(leftAxis-leftPoint) > .01 {
+			t.Errorf("page %d: expected two 5 pt turquoise data points and one legend marker, got %d, left axis %g and first point %g", i+1, circles, leftAxis, leftPoint)
 		}
 	}
 }
@@ -349,7 +404,9 @@ func TestSpreadsheetLogScatterUsesPowerTicksAndPositivePoints(t *testing.T) {
 			}
 			labels := map[string]int{}
 			var markerX, markerY []float64
-			plotClipDepth := -1
+			connections := 0
+			var plot displaylist.Rect
+			legendMarkers := 0
 			for _, item := range list.Items {
 				switch item := item.(type) {
 				case *displaylist.TextRun:
@@ -358,18 +415,33 @@ func TestSpreadsheetLogScatterUsesPowerTicksAndPositivePoints(t *testing.T) {
 						text.WriteString(glyph.Text)
 					}
 					labels[text.String()]++
+					if text.String() == "Frequency response" && (item.Font == nil || !strings.Contains(item.Font.BaseFont, "Bold") || math.Abs(item.Size-18) > .1) {
+						t.Errorf("expected 18 pt bold chart title, got %v at %.2f", item.Font, item.Size)
+					}
 				case *displaylist.Path:
+					if item.Stroke != nil && item.Fill == nil && item.Bounds.X1-item.Bounds.X0 > 25 && item.Bounds.Y1-item.Bounds.Y0 > 20 && len(item.Segments) == 2 {
+						connections++
+						if item.Clip < 0 || item.Clip >= len(list.Clips) {
+							t.Fatal("missing clip for the connecting segment")
+						}
+						plot = list.Clips[item.Clip].Bounds
+						if strings.HasSuffix(path, ".xls") && math.Abs(item.Line.Width-2.25) > .01 {
+							t.Errorf("saved wide line rendered at %.2f pt", item.Line.Width)
+						}
+					}
 					if item.Clip >= 0 && item.Clip < len(list.Clips) && item.Fill != nil &&
 						math.Abs(item.Bounds.X1-item.Bounds.X0-fixture.markerSize) < .02 &&
 						math.Abs(item.Bounds.Y1-item.Bounds.Y0-fixture.markerSize) < .02 {
-						// The plot area has an additional clip inside the chart frame.
-						depth := len(list.Clips[item.Clip].Intersect)
-						if depth < plotClipDepth {
+						// Both the legend and the data markers can extend
+						// past the plot. Only the latter have centers inside.
+						x := (item.Bounds.X0 + item.Bounds.X1) / 2
+						if x > plot.X1+.01 {
+							legendMarkers++
 							continue
 						}
-						if depth > plotClipDepth {
-							plotClipDepth = depth
-							markerX, markerY = markerX[:0], markerY[:0]
+						left, right := visibleClipX(list.Clips[item.Clip])
+						if x < plot.X0-.01 || item.Bounds.X0 < left-.01 || item.Bounds.X1 > right+.01 {
+							t.Errorf("out-of-range or clipped marker at %v", item.Bounds)
 						}
 						markerX = append(markerX, (item.Bounds.X0+item.Bounds.X1)/2)
 						markerY = append(markerY, (item.Bounds.Y0+item.Bounds.Y1)/2)
@@ -386,6 +458,12 @@ func TestSpreadsheetLogScatterUsesPowerTicksAndPositivePoints(t *testing.T) {
 			}
 			if strings.HasSuffix(path, ".xls") && labels["1000"] < 4 {
 				t.Errorf("expected 1000 in both axes and in two worksheet cells: %v", labels)
+			}
+			if (strings.HasSuffix(path, ".xls") && legendMarkers != 1) || (strings.HasSuffix(path, ".xlsx") && legendMarkers != 0) {
+				t.Errorf("unexpected number of legend markers: %d", legendMarkers)
+			}
+			if connections != 3 {
+				t.Errorf("expected three connecting segments between the four points, got %d", connections)
 			}
 			if len(markerX) != 4 {
 				t.Fatalf("expected markers for only the four positive X values, got %v", markerX)
@@ -442,15 +520,22 @@ func TestSpreadsheetBubbleChartScalesVectorArea(t *testing.T) {
 				t.Fatal(err)
 			}
 			var diameters []float64
+			axes := 0
 			for _, item := range list.Items {
 				switch item := item.(type) {
 				case *displaylist.Path:
+					if item.Stroke != nil && len(item.Segments) == 2 && (item.Bounds.X1-item.Bounds.X0 > 100 || item.Bounds.Y1-item.Bounds.Y0 > 100) {
+						axes++
+					}
 					if width := item.Bounds.X1 - item.Bounds.X0; item.Fill != nil && len(item.Segments) >= 48 && width > 6 {
 						diameters = append(diameters, width)
 					}
 				case *displaylist.Image:
 					t.Fatal("bubble chart was rasterized")
 				}
+			}
+			if axes != 2 {
+				t.Errorf("expected only two axes with gridlines off, got %d long lines", axes)
 			}
 			if len(diameters) != 3 {
 				t.Fatalf("expected three visible bubbles, got %v", diameters)
@@ -495,25 +580,46 @@ func checkSpreadsheetFilledRadarChart(t *testing.T, path string) {
 			t.Errorf("expected %q both in its worksheet cell and in the chart", label)
 		}
 	}
+	if !strings.Contains(text.Text, "10") {
+		t.Errorf("expected the outer radial tick label, got %q", text.Text)
+	}
 	list, err := page.DisplayList(ctx)
 	if err != nil {
 		t.Fatal(err)
 	}
-	fills := 0
+	var fills [][4]float64
+	var legend []string
 	for _, item := range list.Items {
 		switch item := item.(type) {
+		case *displaylist.TextRun:
+			if len(fills) < 2 { // Skip the worksheet itself.
+				continue
+			}
+			var label strings.Builder
+			for _, glyph := range item.Glyphs {
+				label.WriteString(glyph.Text)
+			}
+			if label.String() == "Baseline" || label.String() == "Updated" {
+				if item.Bounds.X0 < 420 {
+					t.Errorf("expected legend to the right of the plot, got %v", item.Bounds)
+				}
+				legend = append(legend, label.String())
+			}
 		case *displaylist.Path:
 			// Five angular values plus the repeated starting point make
 			// these fills distinct from the surrounding rectangles.
 			if item.Fill != nil && len(item.Segments) >= 6 {
-				fills++
+				fills = append(fills, item.Fill.RGBA)
 			}
 		case *displaylist.Image:
 			t.Fatal("radar chart was rasterized")
 		}
 	}
-	if fills != 2 {
-		t.Errorf("expected two filled vector polygons, got %d", fills)
+	if len(fills) != 2 || fills[0][0] < fills[0][2]+.3 || fills[1][2] < fills[1][0]+.3 || fills[0][3] != 1 || fills[1][3] != 1 {
+		t.Errorf("expected a solid blue polygon over red, got %v", fills)
+	}
+	if !slices.Equal(legend, []string{"Baseline", "Updated"}) {
+		t.Errorf("unexpected legend order: %v", legend)
 	}
 }
 

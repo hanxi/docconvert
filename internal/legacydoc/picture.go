@@ -1,6 +1,7 @@
 package legacydoc
 
 import (
+	"context"
 	"encoding/binary"
 	"fmt"
 	"sort"
@@ -8,28 +9,47 @@ import (
 	"github.com/hanxi/docconvert/internal/officeart"
 )
 
-type picture struct {
-	style         PictureStyle
-	data          officeart.Picture
-	width, height float64
+type InlinePicture struct {
+	Style         PictureStyle
+	Data          officeart.Picture
+	Width, Height float64
 }
 
-func (d *document) pictureAt(cp int) (*picture, error) {
+func (d *document) pictureAt(ctx context.Context, cp int) (*InlinePicture, error) {
+	offset, ole, ok := d.pictureLocation(cp)
+	if !ok || ole || uint64(offset) >= uint64(len(d.data)) {
+		return nil, ErrUnsupportedLayout
+	}
+	var printImage officeart.Picture
+	// An OLE field stores the object ID on the separator and the picture
+	// frame on the first character of the result. Never execute the object.
+	if cp > 0 && cp < len(d.text) && d.text[cp-1] == 0x14 {
+		if id, embedded, ok := d.pictureLocation(cp - 1); ok && embedded {
+			printImage = d.prints.lookup(ctx, id)
+			if err := ctx.Err(); err != nil {
+				return nil, err
+			}
+		}
+	}
+	return readPicture(d.data[offset:], printImage)
+}
+
+// sprmCPicLocation points into Data for an inline picture, or names an
+// ObjectPool entry for a field separator with sprmCFOle2.
+func (d *document) pictureLocation(cp int) (location uint32, ole, ok bool) {
 	const (
 		sprmCPicLocation = 0x6A03
 		sprmCFData       = 0x0806
 		sprmCFOle2       = 0x080A
 	)
 	if d.word6 {
-		return nil, ErrUnsupportedLayout
+		return 0, false, false
 	}
-	fc, ok := d.fcOf(cp)
-	if !ok {
-		return nil, ErrUnsupportedLayout
+	fc, mapped := d.fcOf(cp)
+	if !mapped {
+		return 0, false, false
 	}
 	grpprl := d.chpx(uint32(fc))
-	var offset uint32
-	hasPosition := false
 	for len(grpprl) >= 2 {
 		property := binary.LittleEndian.Uint16(grpprl)
 		operand := grpprl[2:]
@@ -38,22 +58,21 @@ func (d *document) pictureAt(cp int) (*picture, error) {
 			size = 1 + int(operand[0])
 		}
 		if size == 0 || size > len(operand) {
-			return nil, ErrUnsupportedLayout
+			return 0, false, false
 		}
 		switch property {
 		case sprmCPicLocation:
-			offset, hasPosition = binary.LittleEndian.Uint32(operand), true
-		case sprmCFData, sprmCFOle2:
+			location, ok = binary.LittleEndian.Uint32(operand), true
+		case sprmCFData:
 			if operand[0] != 0 {
-				return nil, ErrUnsupportedLayout
+				return 0, false, false
 			}
+		case sprmCFOle2:
+			ole = operand[0] != 0
 		}
 		grpprl = operand[size:]
 	}
-	if !hasPosition || uint64(offset) >= uint64(len(d.data)) {
-		return nil, ErrUnsupportedLayout
-	}
-	return readPicture(d.data[offset:])
+	return location, ole, ok
 }
 
 func (d *document) chpx(fc uint32) []byte {
@@ -115,7 +134,7 @@ func chpxOnFormattingPage(fkp []byte, fc uint32) ([]byte, uint32) {
 	return fkp[start+1 : end], limit
 }
 
-func readPicture(data []byte) (*picture, error) {
+func readPicture(data []byte, printImage officeart.Picture) (*InlinePicture, error) {
 	const (
 		headerSize      = 68
 		inlineShape     = 0x0064
@@ -147,6 +166,9 @@ func readPicture(data []byte) (*picture, error) {
 	if shape.invalidPictureEffects {
 		return nil, fmt.Errorf("%w: invalid Word inline picture effects", ErrUnsupportedLayout)
 	}
+	if !printImage.Empty() {
+		return &InlinePicture{Data: printImage, Width: width, Height: height, Style: shape.style}, nil
+	}
 	kind, inst, body, rest := pictureRecord(tail)
 	if kind == fileStoreEntry && len(body) >= fileStoreHeader {
 		start := fileStoreHeader + int(body[33])
@@ -166,7 +188,7 @@ func readPicture(data []byte) (*picture, error) {
 	if err != nil {
 		return nil, fmt.Errorf("%w: %w", ErrUnsupportedLayout, err)
 	}
-	return &picture{data: payload, width: width, height: height, style: shape.style}, nil
+	return &InlinePicture{Data: payload, Width: width, Height: height, Style: shape.style}, nil
 }
 
 func pictureRecord(data []byte) (kind, instance uint16, body, rest []byte) {

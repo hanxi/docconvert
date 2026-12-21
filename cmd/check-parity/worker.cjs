@@ -25,6 +25,8 @@ global.fetch = async url => {
         { headers: { 'Content-Type': 'application/wasm' } })
     case relativeAsset('NotoSansSC.ttf'):
       return new Response(readFileSync(join(assets, 'NotoSansSC.ttf')))
+    case relativeAsset('docx-fonts/NotoSansSC/Bold.ttf.gz'):
+      return new Response(readFileSync(join(assets, 'docx-fonts/NotoSansSC/Bold.ttf.gz')))
     case relativeAsset('DejaVuSans.ttf'):
       return new Response(readFileSync(join(assets, 'DejaVuSans.ttf')))
     default:

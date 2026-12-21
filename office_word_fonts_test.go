@@ -23,11 +23,12 @@ func TestLegacyWordEmbedsSubstitutionAndKeepsCJKSearchable(t *testing.T) {
 	}
 	const regular = "Latin 中文"
 	const bold = "Heavy"
+	effects := legacydoc.TextEffects{Border: legacydoc.TextBorder{Style: 7, Width: 4}}
 	block := legacydoc.Block{
 		Text: regular + bold, WidowControl: true,
 		FontSizes: []legacydoc.FontSizeRun{
-			{End: len(regular), Size: 12, Face: legacydoc.DejaVuSans},
-			{End: len(regular + bold), Size: 12, Face: legacydoc.DejaVuSansBold},
+			{End: len(regular), Size: 12, Face: legacydoc.DejaVuSans, Effects: effects},
+			{End: len(regular + bold), Size: 12, Face: legacydoc.DejaVuSansBold, Effects: effects},
 		},
 	}
 	section := legacydoc.Section{Width: 190, Height: 150, Left: 20, Right: 20, Top: 20, Bottom: 20, Blocks: []legacydoc.Block{block}}
@@ -52,7 +53,14 @@ func TestLegacyWordEmbedsSubstitutionAndKeepsCJKSearchable(t *testing.T) {
 		t.Fatal(err)
 	}
 	want := map[string]string{"Latin": "DejaVuSans", "中文": "workbench", "Heavy": "DejaVuSans-Bold"}
+	borders := 0
 	for _, item := range list.Items {
+		if path, ok := item.(*displaylist.Path); ok && path.Stroke != nil {
+			borders++
+			if path.Bounds.X1-path.Bounds.X0 < 85 || len(path.Line.Dash) != 2 {
+				t.Errorf("expected a dashed border around all three runs, got %+v", path)
+			}
+		}
 		run, ok := item.(*displaylist.TextRun)
 		if !ok {
 			continue
@@ -67,6 +75,9 @@ func TestLegacyWordEmbedsSubstitutionAndKeepsCJKSearchable(t *testing.T) {
 			t.Fatalf("unexpected PDF font for %q: %+v", word, run.Font)
 		}
 		delete(want, word)
+	}
+	if borders != 1 {
+		t.Errorf("font changes split the border into %d paths", borders)
 	}
 	if len(want) != 0 {
 		t.Errorf("missing searchable text with embedded fonts: %v", want)

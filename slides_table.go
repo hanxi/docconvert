@@ -10,6 +10,11 @@ import (
 )
 
 type pptGraphicFrame struct {
+	Diagram *struct {
+		Data string `xml:"dm,attr"`
+	} `xml:"graphic>graphicData>relIds"`
+	Preview   *pptShape    `xml:"graphic>graphicData>oleObj>pic"`
+	Fallback  *pptShape    `xml:"graphic>graphicData>AlternateContent>Fallback>oleObj>pic"`
 	Transform pptTransform `xml:"xfrm"`
 	Table     *pptTable    `xml:"graphic>graphicData>tbl"`
 	Chart     *struct {
@@ -37,6 +42,21 @@ type pptTableCell struct {
 	ListStyle  *pptListStyle         `xml:"txBody>lstStyle"`
 	Paragraphs []pptParagraph        `xml:"txBody>p"`
 	Style      pptTableCellStyle     `xml:"tcPr"`
+}
+
+// The table's own list and paragraph defaults take precedence over the
+// presentation master. Never inherit a shape bullet into a table.
+func (table *pptTable) inheritTextSize(other *pptListStyle) {
+	for _, row := range table.Rows {
+		for _, cell := range row.Cells {
+			for i := range cell.Paragraphs {
+				p := &cell.Paragraphs[i]
+				if p.Style.Default.Size == 0 && p.End.Size == 0 && (cell.ListStyle == nil || cell.ListStyle.paragraph(p.Style.Level).Default.Size == 0) {
+					p.Style.Default.Size = other.paragraph(p.Style.Level).Default.Size
+				}
+			}
+		}
+	}
 }
 
 func (table *pptTable) bindBulletPictures(find pptPictureLookup) {

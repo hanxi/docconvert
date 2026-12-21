@@ -59,7 +59,7 @@ func readEMFHeader(r *reader) (*emfHeader, bool) {
 	return &emfHeader{bl, bt, br, bb, fl, ft, fr, fb, dw, dh, mw, mh}, true
 }
 
-func decodeEMF(data []byte) (*Picture, error) {
+func decodeEMF(data []byte, fallback fontLoader) (*Picture, error) {
 	r := &reader{b: data}
 	hd, ok := readEMFHeader(r)
 	if !ok {
@@ -79,6 +79,7 @@ func decodeEMF(data []byte) (*Picture, error) {
 		ox, oy = bl, bt
 	}
 	g := newGDI(pic, false)
+	g.fallback = fallback
 	g.device = func(a pt) pt { return pt{(a.X - ox) * ptX, (a.Y - oy) * ptY} }
 	g.pxPt = math.Sqrt(ptX * ptY)
 	p := &emfPlayer{gdi: g}

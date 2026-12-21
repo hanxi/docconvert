@@ -16,6 +16,16 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 )
 
+func TestWordWrapKeepsLastWordWhenOnlySpaceOverflows(t *testing.T) {
+	const line = "one two three"
+	end, forced, err := fitOfficeLine(line, 7, 0, nil, func(int, string, rune, float64) (float64, error) {
+		return 1, nil
+	})
+	if err != nil || forced || line[:end] != "one two" {
+		t.Fatalf("got end=%d, forced=%v, error=%v", end, forced, err)
+	}
+}
+
 func TestWord6SectionBodyKeepsHangingIndent(t *testing.T) {
 	ctx := t.Context()
 	source, err := os.ReadFile("testdata/legacy/Word6_sections2.doc")
@@ -28,7 +38,7 @@ func TestWord6SectionBodyKeepsHangingIndent(t *testing.T) {
 	}
 	for _, section := range sections {
 		for _, block := range section.Blocks {
-			if !strings.HasPrefix(strings.Join(strings.Fields(block.Text), " "), "1 This statement of insolvency practice") {
+			if !strings.HasPrefix(block.Text, "1\tThis statement of insolvency practice") {
 				continue
 			}
 			if block.LeftIndent != 36 || block.FirstIndent != 0 || block.RightIndent != 0 {
@@ -38,13 +48,21 @@ func TestWord6SectionBodyKeepsHangingIndent(t *testing.T) {
 			if err != nil {
 				t.Fatal(err)
 			}
-			lines, _, err := layout.measureWordBodyLines(block, section.Width-section.Left-section.Right)
+			lines, heights, err := layout.measureWordBodyLines(block, section.Width-section.Left-section.Right)
 			if err != nil {
 				t.Fatal(err)
 			}
-			if len(lines) < 2 || len(lines[0].fragments) == 0 || len(lines[1].fragments) == 0 ||
-				lines[0].fragments[0].text == "" || lines[1].fragments[0].text != "" || lines[1].fragments[0].advance != 36 {
-				t.Fatal("first line must start at the margin and the continuation must be indented by 36 pt")
+			if len(lines) < 2 || len(lines[0].fragments) < 3 || len(lines[1].fragments) < 2 {
+				t.Fatalf("expected a numbered paragraph with a tab and a continuation, got %+v", lines)
+			}
+			first, next := lines[0].fragments, lines[1].fragments
+			const single = 12 * 2355.0 / 2048 // Liberation Serif, including line gap.
+			if math.Abs(heights[0]-single) > .01 || math.Abs(heights[1]-single) > .01 {
+				t.Fatalf("expected %.2f pt line advances, got %v", single, heights)
+			}
+			if first[0].text != "1" || first[1].text != "" || math.Abs(first[0].advance+first[1].advance-36) > .01 ||
+				next[0].text != "" || next[0].advance != 36 || !strings.HasPrefix(next[1].text, "the Society") {
+				t.Fatalf("body and continuation should align at 36 pt: %+v, %+v", first, next)
 			}
 			return
 		}
@@ -92,16 +110,17 @@ func checkLegacyWordSpacing(t *testing.T, separateSpacing bool, firstGap, second
 			positions[line.String()] = run.Bounds.Y0
 		}
 	}
+	const single = 11 * 2384.0 / 2048 // DejaVu Sans line height at 11 pt.
 	for _, test := range []struct {
 		first, second string
 		advance       float64
 	}{
 		{"Exact first", "Exact second", 20},
 		{"Minimum first", "Minimum second", 19},
-		{"Double first", "Double second", 22},
-		{"Single first", "Single second", 11 * 2384.0 / 2048},
-		{"Single second", "Gap first", 11*2384.0/2048 + firstGap},
-		{"Gap first", "Gap second", 11*2384.0/2048 + secondGap},
+		{"Double first", "Double second", 2 * single},
+		{"Single first", "Single second", single},
+		{"Single second", "Gap first", single + firstGap},
+		{"Gap first", "Gap second", single + secondGap},
 	} {
 		first, firstOK := positions[test.first]
 		second, secondOK := positions[test.second]

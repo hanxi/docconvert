@@ -92,6 +92,8 @@ func (d *document) fontLineHeightScale(font uint16) float64 {
 	switch d.fontName(font) {
 	case "times new roman", "liberation serif", "arial", "liberation sans":
 		return 2355.0 / 2048
+	case "calibri", "carlito":
+		return 2500.0 / 2048
 	case "courier new", "liberation mono":
 		return 2320.0 / 2048
 	case "arial narrow", "arial black", "dejavu sans", "dejavu sans bold":
@@ -101,11 +103,77 @@ func (d *document) fontLineHeightScale(font uint16) float64 {
 	}
 }
 
+const (
+	charBold uint16 = 1 << iota
+	charItalic
+	charStrike
+	charDoubleStrike
+	charSmallCaps
+	charCaps
+	charHidden
+	charUnderline
+	charOutline
+	charShadow
+	charEmboss
+	charImprint
+)
+
 type wordCharacterProperties struct {
-	size       uint16 // Half-points.
-	font       uint16 // One-based ASCII font index. Zero leaves it unspecified.
-	emphasis   byte
-	foreground color.NRGBA
+	size                                uint16 // Half-points.
+	font                                uint16 // One-based ASCII font index. Zero leaves it unspecified.
+	emphasis, fixed                     uint16 // A style may toggle a flag relative to the underlying style.
+	foreground, highlight               color.NRGBA
+	border                              TextBorder
+	hasBorder                           bool
+	spacingTwips                        int16
+	script                              byte // 1 superscript, 2 subscript
+	hasHighlight, hasSpacing, hasScript bool
+}
+
+// Toggle operands 0x80 and 0x81 refer to the style, even when a
+// previous operation in the same property list modified this flag.
+func (p *wordCharacterProperties) toggle(base wordCharacterProperties, flag uint16, value byte) {
+	switch value {
+	case 0, 1:
+		p.fixed |= flag
+		p.emphasis &^= flag
+		if value == 1 {
+			p.emphasis |= flag
+		}
+	case 0x80, 0x81:
+		p.fixed = p.fixed&^flag | base.fixed&flag
+		p.emphasis = p.emphasis&^flag | base.emphasis&flag
+		if value == 0x81 {
+			p.emphasis ^= flag
+		}
+	}
+}
+
+func (p wordCharacterProperties) withStyle(style wordCharacterProperties) wordCharacterProperties {
+	if style.size != 0 {
+		p.size = style.size
+	}
+	if style.font != 0 {
+		p.font = style.font
+	}
+	if style.foreground.A != 0 {
+		p.foreground = style.foreground
+	}
+	if style.hasHighlight {
+		p.highlight, p.hasHighlight = style.highlight, true
+	}
+	if style.hasBorder {
+		p.border, p.hasBorder = style.border, true
+	}
+	if style.hasSpacing {
+		p.spacingTwips, p.hasSpacing = style.spacingTwips, true
+	}
+	if style.hasScript {
+		p.script, p.hasScript = style.script, true
+	}
+	p.emphasis = p.emphasis&^style.fixed ^ style.emphasis
+	p.fixed |= style.fixed
+	return p
 }
 
 func scanWordFontSize(group []byte, styles []wordStyle, base uint16) uint16 {
@@ -113,7 +181,7 @@ func scanWordFontSize(group []byte, styles []wordStyle, base uint16) uint16 {
 }
 
 func scanWordCharacterProperties(group []byte, styles []wordStyle, base wordCharacterProperties) wordCharacterProperties {
-	props := base
+	props, inherited := base, base
 	for len(group) >= 2 {
 		sprm := binary.LittleEndian.Uint16(group)
 		group = group[2:]
@@ -129,18 +197,48 @@ func scanWordCharacterProperties(group []byte, styles []wordStyle, base wordChar
 			style := binary.LittleEndian.Uint16(group)
 			props = base
 			if int(style) < len(styles) && styles[style].kind == wordCharacterStyle {
-				if styles[style].size != 0 {
-					props.size = styles[style].size
-				}
-				if styles[style].font != 0 {
-					props.font = styles[style].font
-				}
-				if styles[style].foreground.A != 0 {
-					props.foreground = styles[style].foreground
-				}
+				props = base.withStyle(styles[style].wordCharacterProperties)
 			}
+			inherited = props
 		case 0x2a33: // sprmCPlain
-			props = base
+			props, inherited = base, base
+		case 0x0835, 0x0836, 0x0837: // sprmCFBold, sprmCFItalic, sprmCFStrike
+			props.toggle(inherited, charBold<<(sprm-0x0835), group[0])
+		case 0x0838, 0x0839: // sprmCFOutline, sprmCFShadow
+			props.toggle(inherited, charOutline<<(sprm-0x0838), group[0])
+		case 0x0858: // sprmCFEmboss
+			props.toggle(inherited, charEmboss, group[0])
+		case 0x0854: // sprmCFImprint
+			props.toggle(inherited, charImprint, group[0])
+		case 0x083a, 0x083b, 0x083c: // Small caps, all caps, hidden
+			props.toggle(inherited, charSmallCaps<<(sprm-0x083a), group[0])
+		case 0x2a53: // sprmCFDStrike
+			props.toggle(inherited, charDoubleStrike, group[0])
+		case 0x2a3e: // sprmCKul
+			props.toggle(inherited, charUnderline, min(group[0], 1))
+		case 0x6865: // sprmCBrc80, palette color
+			props.setTextBorder(group[0], group[1], wordTextPalette(group[2]))
+		case 0xca72: // sprmCBrc, length-prefixed Brc with COLORREF
+			if length == 9 {
+				c := color.NRGBA{A: 255}
+				if group[4] == 0 {
+					c.R, c.G, c.B = group[1], group[2], group[3]
+				}
+				props.setTextBorder(group[5], group[6], c)
+			}
+		case 0x2a0c: // sprmCHighlight, zero clears highlighting.
+			props.hasHighlight = true
+			props.highlight = color.NRGBA{}
+			if group[0] != 0 {
+				props.highlight = wordTextPalette(group[0])
+			}
+		case 0x8840: // sprmCDxaSpace
+			props.hasSpacing = true
+			props.spacingTwips = int16(binary.LittleEndian.Uint16(group))
+		case 0x2a48: // sprmCIss
+			if group[0] <= 2 {
+				props.hasScript, props.script = true, group[0]
+			}
 		case 0x4a43: // sprmCHps
 			if halfPoints := binary.LittleEndian.Uint16(group); halfPoints >= 2 && halfPoints <= 3276 {
 				props.size = halfPoints
@@ -161,6 +259,15 @@ func scanWordCharacterProperties(group []byte, styles []wordStyle, base wordChar
 		group = group[length:]
 	}
 	return props
+}
+
+func (p *wordCharacterProperties) setTextBorder(width, style byte, c color.NRGBA) {
+	// MS-DOC character borders ignore dptSpace. Only line borders
+	// use eighths of a point, and their minimum width is a quarter point.
+	p.hasBorder, p.border = true, TextBorder{}
+	if style > 0 && style <= 0x1b {
+		p.border = TextBorder{Color: c, Style: style, Width: max(width, 2)}
+	}
 }
 
 func wordTextPalette(index byte) color.NRGBA {
@@ -204,18 +311,14 @@ func scanWord6CharacterProperties(group []byte, base wordCharacterProperties) wo
 		switch code {
 		case 83: // sprmCPlain
 			props = base
-		case 85, 86: // sprmCFBold and sprmCFItalic
-			mask := byte(1 << (code - 85))
-			switch operand[0] {
-			case 0:
-				props.emphasis &^= mask
-			case 1:
-				props.emphasis |= mask
-			case 0x80:
-				props.emphasis = props.emphasis&^mask | base.emphasis&mask
-			case 0x81:
-				props.emphasis = props.emphasis&^mask | (^base.emphasis)&mask
-			}
+		case 85, 86, 87: // sprmCFBold, sprmCFItalic, sprmCFStrike
+			props.toggle(base, charBold<<(code-85), operand[0])
+		case 88, 89: // sprmCFOutline, sprmCFShadow
+			props.toggle(base, charOutline<<(code-88), operand[0])
+		case 90, 91, 92:
+			props.toggle(base, charSmallCaps<<(code-90), operand[0])
+		case 94:
+			props.toggle(base, charUnderline, min(operand[0], 1))
 		case 98: // sprmCIco
 			props.foreground = wordTextPalette(operand[0])
 		case 93: // sprmCFtc

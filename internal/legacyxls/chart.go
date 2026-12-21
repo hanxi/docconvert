@@ -17,24 +17,27 @@ const (
 )
 
 type pendingChart struct {
-	chart      sheetplot.Chart
-	source     int
-	series     []chartSourceSeries
-	cache      map[chartCacheKey]chartDatum
-	titles     [3]chartSource
-	autoTitle  bool
-	dateFormat uint16
-	print      ChartPrintSettings
+	chart               sheetplot.Chart
+	source              int
+	series              []chartSourceSeries
+	cache               map[chartCacheKey]chartDatum
+	titles              [3]chartSource
+	autoTitle           bool
+	titleFont, axisFont *uint16
+	axisFormat          [2]*uint16
+	print               ChartPrintSettings
 }
 
 type chartCacheKey struct{ kind, series, row int }
 
 type chartDatum struct {
-	value sheetplot.ChartValue
-	text  string
+	format uint16
+	value  sheetplot.ChartValue
+	text   string
 }
 
 type chartSourceSeries struct {
+	pointColors map[int][3]uint8
 	text        string
 	sources     [4]chartSource
 	points      int
@@ -42,6 +45,8 @@ type chartSourceSeries struct {
 	bubbleSizes int
 	color       [3]uint8
 	hasColor    bool
+	lineWidth   float64
+	noLine      bool
 	fill        [3]uint8
 	hasFill     bool
 	markers     bool
@@ -49,6 +54,7 @@ type chartSourceSeries struct {
 }
 
 type chartSource struct {
+	format             uint16
 	reference          []byte
 	linked             bool
 	automatic          bool
@@ -64,7 +70,13 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 	depth, seriesDepth, axis, cacheKind := 0, -1, -1, 0
 	legendDepth := -1
 	axisDepth := -1
-	seriesStyleDepth := -1
+	// MS-XLS 2.2.3.6: an omitted AxisLine/LineFormat pair means no grid.
+	// The axis itself has a default line, even when the pair is absent.
+	axes := [2]*sheetplot.ChartAxis{&result.chart.XAxis, &result.chart.YAxis}
+	for _, a := range axes {
+		a.HideGridlines = true
+	}
+	seriesStyleDepth, point, plotDepth := -1, -1, -1
 	legendVertical := false
 	var categoryFlags uint16
 	var blanks byte
@@ -72,6 +84,7 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 	var title string
 	var titleSource chartSource
 	var textFlags uint16
+	var textFont *uint16
 	seriesRecord := func() *chartSourceSeries {
 		if seriesDepth < 0 {
 			return nil
@@ -133,7 +146,10 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 				seriesDepth = -1
 			}
 			if depth == seriesStyleDepth {
-				seriesStyleDepth = -1
+				seriesStyleDepth, point = -1, -1
+			}
+			if depth == plotDepth {
+				plotDepth = -1
 			}
 			if depth == legendDepth {
 				legendDepth = -1
@@ -185,9 +201,18 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 				title = text
 			}
 		case 0x1025: // Text: start a new title/label collection.
-			title, titleSource, textFlags = "", chartSource{}, 0
+			title, titleSource, textFlags, textFont = "", chartSource{}, 0, nil
 			if len(rec.data) >= 26 {
 				textFlags = le.Uint16(rec.data[24:])
+			}
+		case 0x1026: // FontX belongs to the enclosing Axis or Text object.
+			if len(rec.data) >= 2 {
+				id := le.Uint16(rec.data)
+				if axisDepth >= 0 {
+					result.axisFont = &id
+				} else {
+					textFont = &id
+				}
 			}
 		case 0x1027: // ObjectLink
 			if len(rec.data) < 6 {
@@ -202,17 +227,54 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 					*text[index-1], result.titles[index-1] = title, titleSource
 				}
 				if index == 1 {
+					result.titleFont = textFont
 					result.autoTitle = textFlags&0x0050 == 0x0010 // fAutoText and !fDeleted
 				}
 			}
+		case 0x1035: // PlotArea precedes the frame of the plot, distinct from the chart and legend.
+			plotDepth = depth
 		case 0x100a, 0x1007: // AreaFormat or LineFormat.
 			// The series style is part of the first DataFormat collection.
 			flagsAt := 8
 			if rec.code == 0x100a {
 				flagsAt = 10
 			}
-			if series := seriesRecord(); series != nil && len(rec.data) >= flagsAt+2 &&
-				le.Uint16(rec.data[flagsAt:])&1 == 0 {
+			if len(rec.data) < flagsAt+2 || le.Uint16(rec.data[flagsAt:])&1 != 0 {
+				continue
+			}
+			// A hidden line can still carry a black RGB value. Do not
+			// use it as the color of the corresponding filled series.
+			if rec.code == 0x1007 {
+				hidden := le.Uint16(rec.data[4:]) == 5
+				if plotDepth >= 0 && depth == plotDepth+1 && seriesRecord() == nil {
+					result.chart.NoPlotBorder = hidden
+				}
+				if series := seriesRecord(); series != nil && point < 0 && seriesStyleDepth >= 0 && depth == seriesStyleDepth+1 {
+					series.noLine = hidden
+					if !hidden {
+						series.lineWidth = biffChartStrokeWidth(rec.data)
+					}
+				}
+				if hidden {
+					continue
+				}
+			}
+			if rec.code == 0x100a && le.Uint16(rec.data[8:]) == 0 {
+				continue
+			}
+			if plotDepth >= 0 && depth == plotDepth+1 && rec.code == 0x100a && seriesRecord() == nil {
+				result.chart.PlotFill = &[3]uint8{rec.data[0], rec.data[1], rec.data[2]}
+			}
+			if series := seriesRecord(); series != nil {
+				if point >= 0 && seriesStyleDepth >= 0 {
+					if point < series.points && rec.code == 0x100a {
+						if series.pointColors == nil {
+							series.pointColors = make(map[int][3]uint8)
+						}
+						series.pointColors[point] = [3]uint8{rec.data[0], rec.data[1], rec.data[2]}
+					}
+					continue
+				}
 				if rec.code == 0x100a && !series.hasFill && le.Uint16(rec.data[8:]) != 0 {
 					copy(series.fill[:], rec.data[:3])
 					series.hasFill = true
@@ -223,11 +285,15 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 				}
 			}
 		case 0x1006: // DataFormat. A point index of 0xffff formats the whole series.
-			if seriesRecord() != nil && len(rec.data) >= 6 && le.Uint16(rec.data) == 0xffff {
+			if seriesRecord() != nil && len(rec.data) >= 6 {
 				seriesStyleDepth = depth
+				point = int(le.Uint16(rec.data))
+				if point == 0xffff {
+					point = -1
+				}
 			}
 		case 0x1009: // MarkerFormat.
-			if series := seriesRecord(); series != nil && seriesStyleDepth >= 0 && depth == seriesStyleDepth+1 && len(rec.data) >= 10 {
+			if series := seriesRecord(); series != nil && point < 0 && seriesStyleDepth >= 0 && depth == seriesStyleDepth+1 && len(rec.data) >= 10 {
 				series.markers = le.Uint16(rec.data[8:]) != 0
 				series.marker = decodeChartMarker(rec.data)
 			}
@@ -236,9 +302,19 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 				axis = int(le.Uint16(rec.data))
 				axisDepth = depth
 			}
+		case 0x1021: // AxisLine. Only the immediately following LineFormat belongs to this part.
+			if axisDepth < 0 || depth != axisDepth+1 || axis < 0 || axis >= len(axes) || len(rec.data) != 2 {
+				continue
+			}
+			pos := *offset
+			if line, err := nextRecord(data, &pos); err == nil && line.code == 0x1007 && len(line.data) >= 10 {
+				applyChartAxisLine(axes[axis], le.Uint16(rec.data), line.data)
+				*offset = pos
+			}
 		case 0x104e: // IFmtRecord: label number format within the axis.
-			if axis == 0 && axisDepth >= 0 && depth == axisDepth+1 && len(rec.data) == 2 {
-				result.dateFormat = le.Uint16(rec.data)
+			if axis >= 0 && axis < 2 && axisDepth >= 0 && depth == axisDepth+1 && len(rec.data) == 2 {
+				id := le.Uint16(rec.data)
+				result.axisFormat[axis] = &id
 			}
 		case 0x089e: // CrtMlFrt: extended axis properties.
 			if axis == 0 && axisDepth >= 0 && depth == axisDepth+1 && result.chart.DateAxis != nil {
@@ -246,15 +322,8 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 					result.chart.DateAxis.LabelFormat = format
 				}
 			} else if axisDepth >= 0 && depth == axisDepth+1 {
-				var valueAxis *sheetplot.ChartAxis
-				switch axis {
-				case 0:
-					valueAxis = &result.chart.XAxis
-				case 1:
-					valueAxis = &result.chart.YAxis
-				}
-				if valueAxis != nil && valueAxis.LogBase != 0 {
-					applyChartLogExtension(valueAxis, readChartExtension(rec.data, data, offset))
+				if axis >= 0 && axis < len(axes) && axes[axis].LogBase != 0 {
+					applyChartLogExtension(axes[axis], readChartExtension(rec.data, data, offset))
 				}
 			}
 		case 0x101f: // ValueRange.
@@ -265,11 +334,8 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 			if err != nil {
 				return pendingChart{}, err
 			}
-			if axis == 0 {
-				result.chart.XAxis = value
-			} else {
-				result.chart.YAxis = value
-			}
+			value.HideGridlines = true
+			*axes[axis] = value
 		case 0x1020: // CatSerRange.
 			if axis == 0 && len(rec.data) >= 8 {
 				categoryFlags = le.Uint16(rec.data[6:])
@@ -288,6 +354,11 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 			if len(rec.data) >= 20 {
 				legendDepth = depth
 				legendVertical = le.Uint16(rec.data[18:])&0x10 != 0
+				// A vertical legend uses one column even if there is no
+				// saved Pos. An explicit Pos takes precedence at layout time.
+				if legendVertical {
+					result.chart.LegendDock = "r"
+				}
 			}
 		case 0x104f: // Pos.
 			if legendDepth >= 0 && depth == legendDepth+1 {
@@ -323,6 +394,35 @@ func readBIFFChart(ctx context.Context, data []byte, offset *int, source int, st
 		case 0x0809:
 			return pendingChart{}, fmt.Errorf("%w: nested BIFF chart", ErrUnsupportedLayout)
 		}
+	}
+}
+
+// LineFormat.we is a hairline or one to three narrow strokes.
+func biffChartStrokeWidth(data []byte) float64 {
+	switch w := int16(le.Uint16(data[6:])); w {
+	case -1:
+		return .25
+	case 0, 1, 2:
+		return .75 * float64(w+1)
+	}
+	return 0
+}
+
+// MS-XLS 2.4.12 and 2.4.156. The fAxisOn bit applies only to the
+// actual axis line. A major gridline can be visible with that bit clear.
+func applyChartAxisLine(axis *sheetplot.ChartAxis, id uint16, data []byte) {
+	flags := le.Uint16(data[8:])
+	auto := flags&1 != 0
+	hidden := !auto && le.Uint16(data[4:]) == 5
+	var stroke *sheetplot.ChartStroke
+	if !auto && !hidden {
+		stroke = &sheetplot.ChartStroke{Color: [3]uint8{data[0], data[1], data[2]}, Width: biffChartStrokeWidth(data)}
+	}
+	switch id {
+	case 0:
+		axis.Line, axis.HideLine = stroke, hidden && flags&4 == 0
+	case 1:
+		axis.Grid, axis.HideGridlines = stroke, hidden
 	}
 }
 
@@ -438,6 +538,9 @@ func readBIFFChartKind(chart *sheetplot.Chart, rec record) error {
 			return errors.New("truncated BIFF bar chart")
 		}
 		flags := le.Uint16(rec.data[4:])
+		if gap := float64(le.Uint16(rec.data[2:])); gap <= 500 {
+			chart.BarGap = &gap
+		}
 		chart.Kind = sheetplot.ColumnChart
 		if flags&1 != 0 {
 			chart.Kind = sheetplot.BarChart
@@ -499,7 +602,7 @@ func readChartSource(data []byte) (int, chartSource, error) {
 		return 0, chartSource{}, errors.New("invalid BIFF chart source")
 	}
 	return int(data[0]), chartSource{
-		reference: data[8 : 8+size], linked: data[1] == 2, automatic: data[1] == 0, useOwnNumberFormat: le.Uint16(data[2:])&1 != 0,
+		format: le.Uint16(data[4:]), reference: data[8 : 8+size], linked: data[1] == 2, automatic: data[1] == 0, useOwnNumberFormat: le.Uint16(data[2:])&1 != 0,
 	}, nil
 }
 

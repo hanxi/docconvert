@@ -11,12 +11,21 @@ import (
 
 	"github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/hanxi/docconvert/internal/legacyppt"
 	"github.com/hanxi/docconvert/internal/slidegeom"
 	"golang.org/x/image/font/gofont/goregular"
 )
 
-func TestLegacySlideKeepsItalicWithUnmappedFont(t *testing.T) {
+func TestLegacySlideKeepsEmphasisWithUnmappedFonts(t *testing.T) {
+	for style, want := range []legacydoc.FontFace{legacydoc.DefaultFont, legacydoc.DejaVuSansBold, legacydoc.DejaVuSansOblique, legacydoc.DejaVuSansBoldOblique} {
+		if got := legacySlideFontFace("No such face", uint16(style)); got != want {
+			t.Errorf("style %d mapped to %d, want %d", style, got, want)
+		}
+	}
+}
+
+func TestLegacySlideUsesBundledItalicForCalibri(t *testing.T) {
 	const caption = "This bit is in italic green"
 	source, err := os.ReadFile("testdata/legacy/SampleShow.ppt")
 	if err != nil {
@@ -56,8 +65,8 @@ func TestLegacySlideKeepsItalicWithUnmappedFont(t *testing.T) {
 		if strings.TrimSpace(text.String()) != caption {
 			continue
 		}
-		if run.Font == nil || !run.Font.Embedded || !strings.HasSuffix(run.Font.BaseFont, "DejaVuSans-Oblique") {
-			t.Errorf("expected embedded oblique font, got %+v", run.Font)
+		if run.Font == nil || !run.Font.Embedded || !run.Font.Italic || !strings.HasSuffix(run.Font.BaseFont, "carlito-Italic") {
+			t.Error("expected embedded Carlito Italic for Calibri")
 		}
 		var rgb [3]uint8
 		for i := range rgb {
@@ -514,5 +523,36 @@ func TestLegacySlideKeepsFontSizeInTightCenteredLabels(t *testing.T) {
 	content, err := page.Text(ctx)
 	if err != nil || !strings.Contains(content.Text, label.Text) {
 		t.Fatalf("label is missing from extracted text: %+v, %v", content, err)
+	}
+}
+
+func TestLegacySlideFooterSeparatesInheritedAndLocalLabels(t *testing.T) {
+	l, err := NewOfficeConverter(goregular.TTF, "").newLayout(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.height = 540
+	master := legacyppt.Element{Inherited: true, Transform: slidegeom.Translate(360, 511), Width: 61, Height: 24, TextBox: &legacyppt.TextBox{}}
+	local := legacyppt.Element{Transform: slidegeom.Translate(380, 516), Width: 96, Height: 12, TextBox: &legacyppt.TextBox{}}
+	label := []legacySlideTextLine{{text: "MODELS 6", size: 14, height: 17}}
+	l.separateLegacySlideFooters(&master, 0, []legacySlideTextLine{{text: "21/12/2026", size: 14, height: 17}})
+	copy := local
+	l.separateLegacySlideFooters(&copy, 0, label)
+	if master.Transform.Y != 511 || copy.Transform.Y >= 500 {
+		t.Errorf("master %.1f, local %.1f", master.Transform.Y, copy.Transform.Y)
+	}
+	for _, change := range []func(*legacyppt.Element){
+		func(e *legacyppt.Element) { e.Transform.X = 110 },
+		func(e *legacyppt.Element) { e.Transform.Y = 110 },
+		func(e *legacyppt.Element) { e.Style.Filled = true },
+		func(e *legacyppt.Element) { e.Transform.B = 1 },
+	} {
+		untouched := local
+		change(&untouched)
+		before := untouched.Transform
+		l.separateLegacySlideFooters(&untouched, 0, label)
+		if untouched.Transform != before {
+			t.Errorf("changed unrelated shape %v", before)
+		}
 	}
 }

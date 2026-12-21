@@ -12,6 +12,10 @@ make test-docconvert-parity
 
 This target converts checked-in fixtures through the production worker. It compares page counts and checks dimensions, extractable text, and 72 DPI rendering page by page. It also verifies PDF watermarking, repair, and image-only output. See the [legacy Office](../../testdata/legacy/SOURCES.md) and [Office and OFD](../../testdata/office/SOURCES.md) fixture notices for sources and licenses.
 
+The [per-file print report](office-audit.md) lists page counts, text statistics and checks for all six formats. Inspect rendered pages for graphics and clipped charts. Extracted text can include content outside the visible portion of a chart.
+
+After a CUPS Web build with `make all`, run `make test-office-print` there. The conversion API and a scheduled print job use the same input. The test compares rendered PDF pages from the API and a local IPP test server. No physical printer is required.
+
 ## Comparing with independent reference PDFs
 
 Export a PDF using the original application or an approved reference tool. Record the tool version, system fonts, paper, print scale, and print area. For font-sensitive layout differences, record the font filenames or versions used by the reference environment. Record the source and version of external samples. Keep files without redistribution permission local.

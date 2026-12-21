@@ -21,10 +21,11 @@ type wmfPlayer struct {
 	emfOK bool
 }
 
-func decodeWMF(data []byte) (*Picture, error) {
+func decodeWMF(data []byte, fallback fontLoader) (*Picture, error) {
 	r := &reader{b: data}
 	pic := &Picture{}
 	g := newGDI(pic, true)
+	g.fallback = fallback
 	p := &wmfPlayer{gdi: g, emfOK: true}
 	g.device = func(a pt) pt { return a }
 	g.pxPt = 0.75
@@ -76,7 +77,7 @@ func decodeWMF(data []byte) (*Picture, error) {
 		p.record(fn, &reader{b: body})
 	}
 	if p.emfOK && len(p.emf) > 0 {
-		if e, err := decodeEMF(p.emf); err == nil && !e.Empty() {
+		if e, err := decodeEMF(p.emf, fallback); err == nil && !e.Empty() {
 			if pic.W > 0 && pic.H > 0 {
 				// the EMF drawn into the WMF's box
 				sx, sy := pic.W/nz(e.W), pic.H/nz(e.H)

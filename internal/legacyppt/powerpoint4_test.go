@@ -439,7 +439,7 @@ func TestPowerPoint4MasterUsesInsetFramesAndExpandsPrintableFields(t *testing.T)
 		},
 		{Text: "Unowned prompt", Bounds: ppt4TextBox{left: 5, top: 55, width: 90, height: 10}},
 	}
-	elements := ppt4FrameAndTextElements(frames, nil, nil, blocks, 0, 0, nil, be, 4, nil, &[2]uint16{0, 0xffff})
+	elements := ppt4FrameAndTextElements(frames, nil, nil, blocks, 0, 0, nil, be, 4, nil, &ppt4Placeholders{frames: [2]uint16{0, 0xffff}, master: true})
 	if len(elements) != 1 || elements[0].Text != footerText {
 		t.Fatalf("expected the inset footer by itself, got %+v", elements)
 	}
@@ -607,7 +607,7 @@ func TestPowerPoint34PolygonRecordsStayAlignedWithFrames(t *testing.T) {
 				!open.Style.Stroked || open.Style.StrokeWidth != 2 || open.Style.Stroke != 0xff0000 {
 				t.Fatalf("incorrect open polygon geometry or paint: %+v", open)
 			}
-			visible := ppt4FrameAndTextElements(frames, nil, data, nil, 5, 10, palette, order, 4, nil, &[2]uint16{0, 0xffff})
+			visible := ppt4FrameAndTextElements(frames, nil, data, nil, 5, 10, palette, order, 4, nil, &ppt4Placeholders{frames: [2]uint16{0, 0xffff}, master: true})
 			if len(visible) != 1 || len(visible[0].Paths) != 1 || !visible[0].Paths[0].NoFill {
 				t.Fatalf("skipping a frame shifted its following polygon: %+v", visible)
 			}

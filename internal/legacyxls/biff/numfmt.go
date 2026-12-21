@@ -70,10 +70,17 @@ func FormatNumber(v float64, code string, date1904 bool) string {
 		section = sections[0]
 	}
 	toks := tokenize(section)
+	// In an accounting zero section, ? only reserves space for decimals
+	// alongside a quoted dash. There are no fraction digits to render.
+	if v == 0 && len(sections) > 2 && strings.Contains(section, `"-"`) && !strings.ContainsAny(section, "#0") {
+		return strings.TrimSpace(placeLiterals(toks, "", ""))
+	}
 	var out string
 	switch {
-	case len(toks) == 0 || isGeneral(toks):
+	case len(toks) == 0:
 		out = general(v)
+	case isGeneral(toks):
+		out = placeLiterals(toks, general(v), "")
 	case isDate(toks):
 		out = formatDate(v, toks, date1904)
 	default:
@@ -183,10 +190,18 @@ func tokenize(section string) []token {
 			if j < 0 {
 				return toks
 			}
-			inner := strings.ToLower(s[i+1 : i+j])
-			switch inner {
+			inner := s[i+1 : i+j]
+			switch lower := strings.ToLower(inner); lower {
 			case "h", "hh", "m", "mm", "s", "ss":
-				toks = append(toks, token{tokDate, "[" + inner + "]"})
+				toks = append(toks, token{tokDate, "[" + lower + "]"})
+			default:
+				// [$$-409] prints "$", while [$-409] only selects a locale.
+				if currency, ok := strings.CutPrefix(inner, "$"); ok {
+					symbol, _, _ := strings.Cut(currency, "-")
+					if symbol != "" {
+						lit(symbol)
+					}
+				}
 			}
 			i += j + 1
 		case strings.HasPrefix(strings.ToUpper(s[i:]), "GENERAL"):
@@ -455,14 +470,14 @@ func formatNumeric(v float64, toks []token) string {
 }
 
 // placeLiterals writes the section's literals around the rendered number:
-// everything before the first digit run, the number, then everything after
-// the last digit run (an exponent token, when present, is replaced by the
+// everything before the first placeholder, the number, then everything after
+// the last placeholder (an exponent token, when present, is replaced by the
 // rendered exponent). A section with no digit run shows only its literals,
 // as Excel does for a zero section of "-".
 func placeLiterals(toks []token, num, exp string) string {
 	first, last := -1, -1
 	for i, t := range toks {
-		if t.kind == tokDigits {
+		if t.kind == tokDigits || t.kind == tokGeneral {
 			if first < 0 {
 				first = i
 			}

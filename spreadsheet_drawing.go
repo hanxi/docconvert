@@ -154,7 +154,7 @@ func readSheetDrawings(ctx context.Context, files map[string]*zip.File, book *ex
 		if err != nil {
 			return err
 		}
-		chart, err := decodeDrawingChart(ctx, book, sheet, data, budget)
+		chart, err := decodeDrawingChart(ctx, book, sheet, data, budget, workbookChartTheme(book))
 		if err != nil {
 			return fmt.Errorf("%s: %w", chartPath, err)
 		}
@@ -197,7 +197,7 @@ func (l *layout) drawWorksheetMarkup(object worksheetMarkupDrawing, rect chartRe
 		}
 	}
 	return l.drawSlideShape(placement, width, height, object.shape.strokeWidth(), func(layer *layout, x, y float64) error {
-		return layer.pptArtwork(object.shape, object.targets, object.files, x, y, width, height, true, frame)
+		return layer.pptArtwork(object.shape, object.targets, object.files, x, y, width, height, true, frame, pptTableThemeContext{})
 	})
 }
 

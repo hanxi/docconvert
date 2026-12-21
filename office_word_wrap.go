@@ -262,7 +262,7 @@ func (l *layout) wordKeepHeight(blocks []legacydoc.Block, first int, width, page
 				return 0, err
 			}
 			for _, line := range lines {
-				height += block.LineHeight(line.size, 1.45)
+				height += line.bodyHeight(block)
 				if firstLineOnly {
 					break
 				}

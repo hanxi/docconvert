@@ -2,8 +2,11 @@ package docconvert
 
 import (
 	"archive/zip"
+	"bytes"
 	"cmp"
 	"context"
+	"encoding/xml"
+	"io"
 )
 
 type pptParagraphStyle struct {
@@ -61,8 +64,15 @@ func (style *pptParagraphStyle) inherit(base pptParagraphStyle) {
 	if style.Indent == nil {
 		style.Indent = base.Indent
 	}
+	style.Default.Latin.Name = cmp.Or(style.Default.Latin.Name, base.Default.Latin.Name)
+	if style.Default.Caps == "" {
+		style.Default.Caps = base.Default.Caps
+	}
 	if style.Default.Size == 0 {
 		style.Default.Size = base.Default.Size
+	}
+	if style.Default.Underline == "" {
+		style.Default.Underline = base.Default.Underline
 	}
 	if style.Default.Bold == nil {
 		style.Default.Bold = base.Default.Bold
@@ -119,12 +129,69 @@ type pptPlaceholderShape struct {
 	ListStyle   pptListStyle          `xml:"txBody>lstStyle"`
 }
 
+// pptLayer keeps the drawing tree and its own relationship namespace together.
+// Placeholder prompts supply style and position, but are never painted as content.
+type pptLayer struct {
+	ShowMaster *bool          `xml:"showMasterSp,attr"`
+	Background *pptBackground `xml:"cSld>bg"`
+	Tree       struct {
+		Body []byte `xml:",innerxml"`
+	} `xml:"cSld>spTree"`
+	targets map[string]packageTarget
+}
+
+const maxPPTShapes = 8192
+
+// Read template placeholders one at a time. Ordinary slide shapes and groups
+// do not need a second copy of the full list styles for all nine levels.
+func (layer *pptLayer) placeholders(ctx context.Context, files map[string]*zip.File, visit func(pptPlaceholderShape)) error {
+	pictures := pptPictureFiles(files, layer.targets)
+	dec := xml.NewDecoder(bytes.NewReader(layer.Tree.Body))
+	count := 0
+	for {
+		if err := ctx.Err(); err != nil {
+			return err
+		}
+		token, err := dec.Token()
+		if err == io.EOF {
+			return nil
+		}
+		if err != nil {
+			return err
+		}
+		start, ok := token.(xml.StartElement)
+		if !ok {
+			continue
+		}
+		count++
+		if count > maxPPTShapes {
+			return ErrOfficeTooLarge
+		}
+		if start.Name.Local != "sp" {
+			if err := dec.Skip(); err != nil {
+				return err
+			}
+			continue
+		}
+		var shape pptPlaceholderShape
+		if err := dec.DecodeElement(&shape, &start); err != nil {
+			return err
+		}
+		if shape.Placeholder != nil {
+			shape.ListStyle.bindPictures(pictures)
+			visit(shape)
+		}
+	}
+}
+
 type pptPlaceholderStyles struct {
-	layout map[uint32]pptPlaceholderShape
-	master map[string]pptPlaceholderShape
-	title  pptListStyle
-	body   pptListStyle
-	other  pptListStyle
+	layoutLayer, masterLayer pptLayer
+	layoutMap, masterMap     *pptTableColorMap
+	layout                   map[uint32]pptPlaceholderShape
+	master                   map[string]pptPlaceholderShape
+	title                    pptListStyle
+	body                     pptListStyle
+	other                    pptListStyle
 }
 
 func loadPPTPlaceholderStyles(ctx context.Context, files map[string]*zip.File, slide map[string]packageTarget) (pptPlaceholderStyles, error) {
@@ -134,7 +201,8 @@ func loadPPTPlaceholderStyles(ctx context.Context, files map[string]*zip.File, s
 		return result, err
 	}
 	var layout struct {
-		Shapes []pptPlaceholderShape `xml:"cSld>spTree>sp"`
+		pptLayer
+		Map *pptTableColorMap `xml:"clrMapOvr>overrideClrMapping"`
 	}
 	if err := readPPTPart(ctx, files, layoutName, &layout); err != nil {
 		return result, err
@@ -143,23 +211,25 @@ func loadPPTPlaceholderStyles(ctx context.Context, files map[string]*zip.File, s
 	if err != nil {
 		return result, err
 	}
-	layoutPictureFiles := pptPictureFiles(files, rels)
+	result.layoutLayer, result.layoutMap = layout.pptLayer, layout.Map
+	result.layoutLayer.targets = rels
 	result.layout = make(map[uint32]pptPlaceholderShape)
-	for _, shape := range layout.Shapes {
-		if shape.Placeholder != nil {
-			shape.ListStyle.bindPictures(layoutPictureFiles)
-			result.layout[shape.Placeholder.Index] = shape
-		}
+	if err := result.layoutLayer.placeholders(ctx, files, func(shape pptPlaceholderShape) {
+		result.layout[shape.Placeholder.Index] = shape
+	}); err != nil {
+		return result, err
 	}
 	masterName, err := pptRelationshipPart(rels, "slideMaster")
 	if err != nil || masterName == "" {
 		return result, err
 	}
 	var master struct {
-		Shapes []pptPlaceholderShape `xml:"cSld>spTree>sp"`
-		Title  pptListStyle          `xml:"txStyles>titleStyle"`
-		Body   pptListStyle          `xml:"txStyles>bodyStyle"`
-		Other  pptListStyle          `xml:"txStyles>otherStyle"`
+		pptLayer
+		Map *pptTableColorMap `xml:"clrMap"`
+
+		Title pptListStyle `xml:"txStyles>titleStyle"`
+		Body  pptListStyle `xml:"txStyles>bodyStyle"`
+		Other pptListStyle `xml:"txStyles>otherStyle"`
 	}
 	if err := readPPTPart(ctx, files, masterName, &master); err != nil {
 		return result, err
@@ -168,24 +238,23 @@ func loadPPTPlaceholderStyles(ctx context.Context, files map[string]*zip.File, s
 	if err != nil {
 		return result, err
 	}
+	result.masterLayer, result.masterMap = master.pptLayer, master.Map
+	result.masterLayer.targets = rels
 	masterPictureFiles := pptPictureFiles(files, rels)
 	master.Title.bindPictures(masterPictureFiles)
 	master.Body.bindPictures(masterPictureFiles)
 	master.Other.bindPictures(masterPictureFiles)
 	result.title, result.body, result.other = master.Title, master.Body, master.Other
 	result.master = make(map[string]pptPlaceholderShape)
-	for _, shape := range master.Shapes {
-		if shape.Placeholder != nil {
-			shape.ListStyle.bindPictures(masterPictureFiles)
-			result.master[shape.Placeholder.masterType()] = shape
-		}
-	}
-	return result, nil
+	err = result.masterLayer.placeholders(ctx, files, func(shape pptPlaceholderShape) {
+		result.master[shape.Placeholder.masterType()] = shape
+	})
+	return result, err
 }
 
 func (styles *pptPlaceholderStyles) apply(shape *pptShape) bool {
 	var layout, master pptPlaceholderShape
-	var masterStyle pptListStyle
+	masterStyle := styles.other
 	styled := false
 	if placeholder := shape.Placeholder; placeholder != nil {
 		layout = styles.layout[placeholder.Index]

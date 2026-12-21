@@ -4,6 +4,7 @@ import (
 	"context"
 	"encoding/binary"
 	"os"
+	"slices"
 	"strings"
 	"testing"
 
@@ -58,6 +59,9 @@ func TestExcel3WorkbookAppliesSavedNumberFormat(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
+	if workbook.NormalFontName != "arial mt" || workbook.NormalFontSize != 9 {
+		t.Fatalf("BIFF3 normal font = %q at %g pt", workbook.NormalFontName, workbook.NormalFontSize)
+	}
 	book, err := excelize.OpenReader(workbook.Cells)
 	if err != nil {
 		t.Fatal(err)
@@ -67,5 +71,34 @@ func TestExcel3WorkbookAppliesSavedNumberFormat(t *testing.T) {
 	value, err := book.GetCellValue("Sheet1", "C6")
 	if err != nil || strings.TrimSpace(value) != "376" {
 		t.Fatalf("C6 = %q, error = %v", value, err)
+	}
+}
+
+func TestLegacyWorkbookFontPlanAndStyles(t *testing.T) {
+	for _, tc := range []struct {
+		path, name      string
+		id              uint16
+		bold, underline bool
+	}{
+		{"testEXCEL_3.xls", "arial mt", 0, false, false},
+		{"testEXCEL_4.xls", "arial", 7, true, false},
+		{"testEXCEL_5.xls", "verdana", 6, true, true},
+		{"SampleSS.xls", "calibri", 9, true, false},
+	} {
+		t.Run(tc.path, func(t *testing.T) {
+			raw, err := os.ReadFile("../../testdata/legacy/" + tc.path)
+			if err != nil {
+				t.Fatal(err)
+			}
+			names := FontNames(raw)
+			workbook, err := Convert(t.Context(), raw)
+			if err != nil {
+				t.Fatal(err)
+			}
+			font := workbook.CellFont(tc.id)
+			if !slices.Contains(names, tc.name) || font.Family != tc.name || font.Bold != tc.bold || (font.Underline != "") != tc.underline {
+				t.Errorf("font plan %v, rendered font %+v", names, font)
+			}
+		})
 	}
 }

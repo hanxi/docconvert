@@ -169,7 +169,7 @@ func TestPPTXShapeAutoFitPreservesTextInZeroHeightShape(t *testing.T) {
 		t.Fatal(err)
 	}
 	slide := archive.File[0]
-	if err := l.pptSlide(map[string]*zip.File{slide.Name: slide}, slide.Name, false, nil, pptTableStyleList{}); err != nil {
+	if err := l.pptSlide(map[string]*zip.File{slide.Name: slide}, slide.Name, false, nil, pptTableStyleList{}, 1); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer
@@ -248,7 +248,7 @@ func TestPPTXPlaceholderInheritsListStyleAndBounds(t *testing.T) {
 	if err != nil {
 		t.Fatal(err)
 	}
-	if err := l.pptSlide(files, slideName, false, nil, pptTableStyleList{}); err != nil {
+	if err := l.pptSlide(files, slideName, false, nil, pptTableStyleList{}, 1); err != nil {
 		t.Fatal(err)
 	}
 	var out bytes.Buffer

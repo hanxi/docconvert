@@ -2,6 +2,8 @@ package docconvert
 
 import (
 	"archive/zip"
+	"bufio"
+	"bytes"
 	"encoding/binary"
 	"encoding/xml"
 	"fmt"
@@ -63,7 +65,7 @@ func DOCXFontMetadata(data []byte) ([]string, string, error) {
 // DOCXSubstitute returns the bundled family for a supported Office font.
 func DOCXSubstitute(family string) string {
 	switch strings.ToLower(strings.TrimSpace(family)) {
-	case "calibri", "carlito":
+	case "calibri", "calibri light", "carlito":
 		return "Carlito"
 	case "cambria", "caladea":
 		return "Caladea"
@@ -76,6 +78,29 @@ func DOCXSubstitute(family string) string {
 func (c *OfficeConverter) WithDOCXFonts(resolve DOCXFontResolver) *OfficeConverter {
 	c.docxFonts = resolve
 	return c
+}
+
+// WithOfficeSubstitutes supplies packaged substitute fonts in a browser.
+// Keep this separate from user-provided DOCX fonts when composing documents.
+func (c *OfficeConverter) WithOfficeSubstitutes(resolve DOCXFontResolver) *OfficeConverter {
+	c.substituteFonts = resolve
+	return c
+}
+
+func (c *OfficeConverter) resolveSubstituteFont(family, style string) []byte {
+	substitute := DOCXSubstitute(family)
+	if family == "notosanssc" && style == "Bold" {
+		substitute = "NotoSansSC"
+	}
+	if substitute == "" {
+		return nil
+	}
+	if c.substituteFonts != nil {
+		if data := c.substituteFonts(strings.ToLower(substitute), style); len(data) != 0 {
+			return data
+		}
+	}
+	return bundledDOCXFont(substitute, style)
 }
 
 func (c *OfficeConverter) resolveDOCXFont(family string, bold, italic bool) []byte {
@@ -102,12 +127,27 @@ func (c *OfficeConverter) resolveDOCXFont(family string, bold, italic bool) []by
 			return data
 		}
 	}
-	return bundledDOCXFont(substitute, style)
+	return c.resolveSubstituteFont(substitute, style)
 }
 
 // DOCXFontNames inspects the document locally so browsers only request
 // relevant font resources. It never reads embedded font binaries.
 func DOCXFontNames(src io.ReaderAt, size int64) ([]string, error) {
+	return officeFontNames(src, size, "word/")
+}
+
+// PPTXFontNames finds explicit run typefaces and theme font families.
+func PPTXFontNames(src io.ReaderAt, size int64) ([]string, error) {
+	return officeFontNames(src, size, "ppt/")
+}
+
+// XLSXFontNames finds style fonts, rich strings and chart typefaces.
+// Only font attributes affect the plan, never the text of a cell.
+func XLSXFontNames(src io.ReaderAt, size int64) ([]string, error) {
+	return officeFontNames(src, size, "xl/")
+}
+
+func officeFontNames(src io.ReaderAt, size int64, prefix string) ([]string, error) {
 	if size < 1 || size > maxOfficeInput {
 		return nil, ErrOfficeTooLarge
 	}
@@ -118,18 +158,40 @@ func DOCXFontNames(src io.ReaderAt, size int64) ([]string, error) {
 	var budget uint64 = maxExpanded
 	names := make(map[string]bool)
 	for _, part := range archive.File {
-		if !strings.HasPrefix(part.Name, "word/") || !strings.HasSuffix(part.Name, ".xml") {
+		if !strings.HasPrefix(part.Name, prefix) || !strings.HasSuffix(part.Name, ".xml") {
 			continue
+		}
+		var fontElement string
+		if prefix == "xl/" {
+			switch {
+			case strings.HasPrefix(part.Name, "xl/charts/"):
+				// DrawingML chart text uses typeface, like presentation text.
+			case part.Name == "xl/styles.xml":
+				fontElement = "name"
+			case part.Name == "xl/sharedStrings.xml", strings.HasPrefix(part.Name, "xl/worksheets/"):
+				fontElement = "rFont"
+			default:
+				continue
+			}
 		}
 		if part.UncompressedSize64 > budget {
 			return nil, ErrOfficeTooLarge
 		}
 		budget -= part.UncompressedSize64
+		if fontElement == "rFont" && part.UncompressedSize64 > 32<<10 {
+			present, err := hasRunFont(part)
+			if err != nil {
+				return nil, err
+			}
+			if !present {
+				continue
+			}
+		}
 		body, err := part.Open()
 		if err != nil {
 			return nil, err
 		}
-		err = readDOCXFontNames(body, names)
+		err = readOfficeFontNames(body, names, fontElement)
 		body.Close()
 		if err != nil {
 			return nil, err
@@ -143,7 +205,34 @@ func DOCXFontNames(src io.ReaderAt, size int64) ([]string, error) {
 	return result, nil
 }
 
-func readDOCXFontNames(src io.Reader, names map[string]bool) error {
+// Large worksheets usually have no rich text. Avoid allocating XML tokens
+// for every cell during the browser font preflight. A hit still goes through
+// the XML decoder, so an unrelated value cannot request a font.
+func hasRunFont(part *zip.File) (bool, error) {
+	src, err := part.Open()
+	if err != nil {
+		return false, err
+	}
+	defer src.Close()
+	const tag = "rFont"
+	r := bufio.NewReaderSize(src, 32<<10)
+	for {
+		chunk, err := r.Peek(r.Size())
+		if bytes.Contains(chunk, []byte(tag)) {
+			return true, nil
+		}
+		if err == io.EOF {
+			return false, nil
+		}
+		if err != nil {
+			return false, err
+		}
+		// Keep enough bytes to catch an element name crossing a buffer.
+		_, _ = r.Discard(len(chunk) - len(tag) + 1)
+	}
+}
+
+func readOfficeFontNames(src io.Reader, names map[string]bool, fontElement string) error {
 	dec := xml.NewDecoder(src)
 	for {
 		token, err := dec.Token()
@@ -154,11 +243,15 @@ func readDOCXFontNames(src io.Reader, names map[string]bool) error {
 			return err
 		}
 		start, ok := token.(xml.StartElement)
-		if !ok {
+		if !ok || (fontElement != "" && start.Name.Local != fontElement) {
 			continue
 		}
 		for _, attr := range start.Attr {
 			switch start.Name.Local {
+			case "name", "rFont":
+				if fontElement == "" || attr.Name.Local != "val" {
+					continue
+				}
 			case "rFonts":
 				if !slices.Contains([]string{"ascii", "hAnsi", "eastAsia", "cs"}, attr.Name.Local) {
 					continue

@@ -14,6 +14,7 @@ import (
 	"strconv"
 	"strings"
 
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/hanxi/docconvert/internal/legacyxls/biff"
 	"github.com/hanxi/docconvert/internal/sheetplot"
@@ -207,8 +208,10 @@ func (c *OfficeConverter) renderXLSX(ctx context.Context, src io.ReaderAt, lengt
 			metadata.printHeadings = legacy.PrintHeadings[name]
 			metadata.printScale = legacy.PrintScales[name]
 			metadata.earlyBIFF = legacy.EarlyBIFF
+
 			metadata.legacyBandFontSize = legacy.BandFontSize
 			metadata.cellFormats = legacy.CellFormats[name]
+			metadata.applyLegacyStyles(legacy)
 			metadata.cellColors = legacy.CellColors[name]
 			metadata.rowBreaks = legacy.RowBreaks[name]
 			metadata.columnBreaks = legacy.ColumnBreaks[name]
@@ -307,7 +310,7 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 		return ErrInvalidOfficeDocument
 	}
 	centerHorizontally := margins.Horizontally != nil && *margins.Horizontally
-	if metadata.xlsx && !metadata.columnMetrics.xlsxSavedDefault {
+	if metadata.xlsx {
 		normal, err := book.GetStyle(0)
 		if err != nil {
 			return err
@@ -316,13 +319,33 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 		if normal.Font != nil && normal.Font.Size > 0 {
 			size = normal.Font.Size
 		}
-		if digitWidth, err := l.sheetDigitWidth(size); err == nil {
-			metadata.columnMetrics.xlsxDefaultDigitWidth = digitWidth
+		if normal.Font != nil && (strings.EqualFold(normal.Font.Family, "Calibri") || strings.EqualFold(normal.Font.Family, "Carlito")) {
+			width := legacyxls.CarlitoDigitAdvance * size
+			metadata.columnMetrics.xlsxStoredDigitWidth = width
+			metadata.columnMetrics.xlsxDefaultDigitWidth = width
+		} else if normal.Font != nil && (chineseSheetFont(normal.Font.Family) || strings.EqualFold(normal.Font.Family, "Verdana")) {
+			// Use the fallback Latin face for the Normal style's digit advances.
+			// A fixed Calibri width compresses CJK tables and splits merged titles.
+			if err := l.setWordFont(legacydoc.DejaVuSans, size); err != nil {
+				return err
+			}
+			width, err := l.pdf.MeasureTextWidth("0")
+			if err != nil {
+				return err
+			}
+			metadata.columnMetrics.xlsxStoredDigitWidth = width
+			metadata.columnMetrics.xlsxDefaultDigitWidth = width
+		} else if !metadata.columnMetrics.xlsxSavedDefault {
+			if digitWidth, err := l.sheetDigitWidth(size); err == nil {
+				metadata.columnMetrics.xlsxDefaultDigitWidth = digitWidth
+			}
 		}
 	}
 	sheet := sheetPagination{l: l, book: book, name: name, label: label, filename: filename, metadata: metadata, rows: rows, drawings: drawings}
 	if metadata.earlyBIFF {
 		sheet.centerAcross = sheet.centerAcrossRanges()
+		sheet.metadata.columnMerges = append(sheet.metadata.columnMerges, sheet.centerAcross...)
+		sheet.metadata.columnMerges = append(sheet.metadata.columnMerges, sheet.legacyHeadingBands()...)
 	}
 	sheet.centerVertically = margins.Vertically != nil && *margins.Vertically
 	sheet.furniture, err = book.GetHeaderFooter(name)
@@ -413,6 +436,7 @@ type sheetColumnMetrics struct {
 	digitWidth            float64
 	defaultPadding        float64
 	xlsxDefaultDigitWidth float64
+	xlsxStoredDigitWidth  float64
 	xlsxSavedDefault      bool
 	xlsxSavedColumns      []bool
 }
@@ -444,9 +468,18 @@ func (m sheetColumnMetrics) points(book *excelize.File, sheet string, column int
 	if err != nil {
 		return 0, err
 	}
+	if m.xlsxStoredDigitWidth > 0 && (m.xlsxSavedDefault || column < len(m.xlsxSavedColumns) && m.xlsxSavedColumns[column]) {
+		// Saved column widths already include the cell padding.
+		return width * m.xlsxStoredDigitWidth, nil
+	}
 	if m.xlsxDefaultDigitWidth > 0 && (column >= len(m.xlsxSavedColumns) || !m.xlsxSavedColumns[column]) {
 		// Keep the PDF cell's text inset when converting implicit column
 		// widths with the same replacement face used to draw the text.
+		if m.xlsxStoredDigitWidth > 0 && !m.xlsxSavedDefault {
+			// Without a saved baseColWidth, eight Normal-style digits fit
+			// before the inset. Excelize's default width includes padding.
+			width = 8
+		}
 		return max(20, width*m.xlsxDefaultDigitWidth+4), nil
 	}
 	return max(20, width*5.25+4), nil
@@ -587,6 +620,8 @@ func sheetMerges(book *excelize.File, name string, area cellRange, strictRows bo
 }
 
 type sheetPrintData struct {
+	legacyFonts        map[uint16]*excelize.Font
+	dataBars           map[int]sheetDataBar
 	cols, rows         int
 	hiddenRows         map[int]bool
 	rowHeights         map[int]float64
@@ -611,6 +646,9 @@ type sheetPrintData struct {
 	cellFormats        map[int]biff.CellFormat
 	cellColors         map[int][3]uint8
 	cellFills          map[int]color.NRGBA
+	cellStyles         map[int]int
+	styles             map[int]xlsxCellPrintStyle
+	displayNumbers     map[int]string
 	drawingID          string
 	printerSettingsID  string
 	printerPaper       *int
@@ -657,6 +695,9 @@ func workbookParts(ctx context.Context, files map[string]*zip.File) (map[string]
 func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File, styles map[int]xlsxCellPrintStyle, sharedRich map[int][]xlsxRichRun) (sheetPrintData, error) {
 	data := sheetPrintData{missing: make(map[int]bool), hiddenRows: make(map[int]bool), xlsx: styles != nil}
 	if data.xlsx {
+		data.styles = styles
+		data.cellStyles = make(map[int]int)
+		data.displayNumbers = make(map[int]string)
 		data.rowHeights = make(map[int]float64)
 		data.cellFormats = make(map[int]biff.CellFormat)
 		data.cellColors = make(map[int][3]uint8)
@@ -673,12 +714,22 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 	}
 	defer reader.Close()
 	decoder := xml.NewDecoder(contextReader{ctx, reader})
+	date1904 := false
+	if data.xlsx {
+		props, err := book.GetWorkbookProps()
+		if err != nil {
+			return data, err
+		}
+		date1904 = props.Date1904 != nil && *props.Date1904
+	}
+	var bars sheetBarValues
 	var cells int
 	rowStyle := -1
 	var columnStyles []int
 	for {
 		token, err := decoder.Token()
 		if errors.Is(err, io.EOF) {
+			data.dataBars = bars.bars(book)
 			return data, nil
 		}
 		if err != nil {
@@ -689,6 +740,16 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 			continue
 		}
 		switch start.Name.Local {
+		case "conditionalFormatting":
+			if data.xlsx {
+				var rule sheetConditionalFormatting
+				if err := decoder.DecodeElement(&rule, &start); err != nil {
+					return data, err
+				}
+				if rule.Reference != "" {
+					bars.formats = append(bars.formats, rule)
+				}
+			}
 		case "chartsheet":
 			data.chartSheet = true
 		case "drawing":
@@ -833,7 +894,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				Type    string          `xml:"t,attr"`
 				Style   *int            `xml:"s,attr"`
 				Value   *string         `xml:"v"`
-				Formula *struct{}       `xml:"f"`
+				Formula *string         `xml:"f"`
 				Inline  *xlsxRichString `xml:"is"`
 			}
 			if err := decoder.DecodeElement(&cell, &start); err != nil {
@@ -867,6 +928,15 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				format, err := xlsxPrintFormat(book, styles, style, cell.Type, data.missing[index])
 				if err != nil {
 					return data, err
+				}
+				if style != 0 {
+					data.cellStyles[index] = style
+				}
+				if format.layout.Numeric && cell.Value != nil {
+					bars.record(index, *cell.Value, cell.Formula)
+					if text, ok := format.displayNumber(*cell.Value, date1904); ok {
+						data.displayNumbers[index] = text
+					}
 				}
 				if format.fill.A != 0 {
 					data.cellFills[index] = format.fill

@@ -12,6 +12,10 @@ make test-docconvert-parity
 
 该目标使用生产 worker 转换仓库样本。逐页比较页数、页面尺寸、可提取文字和 72 DPI 渲染，并检查 PDF 水印、修复和图像版。样本来源及许可见[旧版 Office](../testdata/legacy/SOURCES.md)和[Office 与 OFD](../testdata/office/SOURCES.md)。
 
+[逐份打印记录](office-audit.md)列出六种格式的页数、文字统计和重点核对项。复核图片页时检查渲染结果。跨页图表可能包含被裁剪区隐藏的文字，提取文字不足以判断可见范围。
+
+在 CUPS Web 中执行 `make all` 后，运行 `make test-office-print`。测试将每份样本交给转换接口和定时打印任务，逐页比较接口返回的 PDF 和本地模拟 IPP 打印机收到的 PDF。无需连接实体打印机。
+
 ## 与独立参考 PDF 对照
 
 使用原程序或已确认的参考工具导出 PDF。记录工具版本、系统字体、纸张、打印比例和打印范围。涉及字体的版式差异时，保留参考环境中的字体文件名或版本。外部样本保留来源及版本，没有再分发许可的文件只在本地使用。

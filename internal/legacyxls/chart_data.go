@@ -4,6 +4,7 @@ import (
 	"errors"
 	"fmt"
 	"math"
+	"slices"
 	"sort"
 	"strconv"
 
@@ -15,7 +16,7 @@ type chartData struct {
 	sink                 *sink
 	sheets               map[int]worksheet
 	catalog              workbookCatalog
-	raw                  map[int]map[int]sheetplot.ChartValue
+	raw                  map[int]map[int]chartDatum
 	budget               int
 	chartPointsRemaining int
 }
@@ -32,7 +33,7 @@ func (s *sink) finishCharts(catalog workbookCatalog) (*Workbook, error) {
 	}
 	rendered := &Workbook{Charts: make(map[string][]sheetplot.Chart), ChartSheets: make(map[string]ChartPrintSettings),
 		PrintGrids: s.printGrids, SheetLabels: make(map[string]string)}
-	data := &chartData{sink: s, sheets: make(map[int]worksheet), catalog: catalog, raw: make(map[int]map[int]sheetplot.ChartValue), budget: maxCells, chartPointsRemaining: maxCells}
+	data := &chartData{sink: s, sheets: make(map[int]worksheet), catalog: catalog, raw: make(map[int]map[int]chartDatum), budget: maxCells, chartPointsRemaining: maxCells}
 	for _, sheet := range catalog.sheets {
 		data.sheets[sheet.index] = sheet
 	}
@@ -73,6 +74,16 @@ func (s *sink) finishCharts(catalog workbookCatalog) (*Workbook, error) {
 
 func (d *chartData) resolve(pending pendingChart) (sheetplot.Chart, error) {
 	result := pending.chart
+	if id := pending.titleFont; id != nil {
+		if f, ok := drawingFontForID(d.catalog.drawingFonts, *id); ok {
+			result.TitleFont = sheetplot.ChartFont{Family: f.name, Size: f.size, Bold: f.bold, Italic: f.italic}
+		}
+	}
+	if id := pending.axisFont; id != nil {
+		if f, ok := drawingFontForID(d.catalog.drawingFonts, *id); ok {
+			result.LabelSize = min(f.size, 32)
+		}
+	}
 	if result.DateAxis != nil {
 		if result.Circular() || result.XY() || result.Kind == sheetplot.RadarChart {
 			result.DateAxis = nil
@@ -82,8 +93,8 @@ func (d *chartData) resolve(pending pendingChart) (sheetplot.Chart, error) {
 			if len(pending.series) != 0 && pending.series[0].sources[2].useOwnNumberFormat {
 				axis.LabelFormat = ""
 			}
-			if axis.LabelFormat == "" && pending.dateFormat != 0 {
-				axis.LabelFormat = d.sink.numberFormats.Code(pending.dateFormat)
+			if axis.LabelFormat == "" && pending.axisFormat[0] != nil {
+				axis.LabelFormat = d.sink.numberFormats.Code(*pending.axisFormat[0])
 			}
 			result.DateAxis = &axis
 		}
@@ -105,9 +116,23 @@ func (d *chartData) resolve(pending pendingChart) (sheetplot.Chart, error) {
 		if d.chartPointsRemaining < 0 {
 			return sheetplot.Chart{}, fmt.Errorf("%w: workbook exceeds the chart data budget", ErrUnsupportedLayout)
 		}
-		item := sheetplot.ChartSeries{Name: series.text, Color: series.color, HasColor: series.hasColor, Markers: series.markers, Marker: series.marker}
-		if result.Kind == sheetplot.AreaChart && series.hasFill {
+		item := sheetplot.ChartSeries{
+			PointColors: series.pointColors, Name: series.text, Color: series.color, HasColor: series.hasColor,
+			Markers: series.markers, Marker: series.marker, LineWidth: series.lineWidth, NoLine: series.noLine,
+		}
+		if series.hasFill && (result.FillRadar || result.Kind == sheetplot.AreaChart ||
+			result.Kind == sheetplot.ColumnChart || result.Kind == sheetplot.BarChart || result.Kind == sheetplot.BubbleChart) {
 			item.Color, item.HasColor = series.fill, true
+		}
+		if !item.HasColor && (result.Kind == sheetplot.ColumnChart || result.Kind == sheetplot.BarChart || result.Kind == sheetplot.LineChart || result.Kind == sheetplot.ScatterChart) {
+			// Excel uses the fill palette for bars and the line palette for traces.
+			base := 24
+			if result.Kind == sheetplot.LineChart || result.Kind == sheetplot.ScatterChart {
+				base = 32
+			}
+			if rgb, ok := drawingTextColor(uint16(base+i%8), d.catalog.drawingPalette); ok {
+				item.Color, item.HasColor = [3]uint8{byte(rgb), byte(rgb >> 8), byte(rgb >> 16)}, true
+			}
 		}
 		if series.sources[0].linked {
 			if values, err := d.readSource(pending.source, series.sources[0], 1); err == nil && len(values) == 1 && values[0].text != "" {
@@ -123,6 +148,9 @@ func (d *chartData) resolve(pending pendingChart) (sheetplot.Chart, error) {
 		if err != nil {
 			return sheetplot.Chart{}, err
 		}
+		if i == 0 {
+			result.YAxis.NumberFormat = d.axisNumberFormat(pending.axisFormat[1], series.sources[1], values)
+		}
 		item.Values = make([]sheetplot.ChartValue, len(values))
 		for j, point := range values {
 			item.Values[j] = point.value
@@ -132,6 +160,9 @@ func (d *chartData) resolve(pending pendingChart) (sheetplot.Chart, error) {
 			return sheetplot.Chart{}, err
 		}
 		if result.XY() {
+			if i == 0 {
+				result.XAxis.NumberFormat = d.axisNumberFormat(pending.axisFormat[0], series.sources[2], categories)
+			}
 			item.X = make([]sheetplot.ChartValue, len(categories))
 			for j, point := range categories {
 				item.X[j] = point.value
@@ -174,10 +205,31 @@ func (d *chartData) resolve(pending pendingChart) (sheetplot.Chart, error) {
 		}
 		result.Series = append(result.Series, item)
 	}
+	// RadarArea records are stored in paint order, back to front.
+	// Keep the shared series slice in legend order like DrawingML.
+	if result.FillRadar {
+		slices.Reverse(result.Series)
+	}
 	if pending.autoTitle && result.Title == "" && len(result.Series) == 1 {
 		result.Title = result.Series[0].Name
 	}
 	return result, nil
+}
+
+// Explicit axis formats take precedence over BRAI and linked cell formats.
+func (d *chartData) axisNumberFormat(axis *uint16, source chartSource, points []chartDatum) string {
+	if axis != nil {
+		return d.sink.numberFormats.Code(*axis)
+	}
+	if source.useOwnNumberFormat {
+		return d.sink.numberFormats.Code(source.format)
+	}
+	for _, point := range points {
+		if point.value.Valid {
+			return d.sink.numberFormats.Code(point.format)
+		}
+	}
+	return ""
 }
 
 func (d *chartData) seriesData(chart pendingChart, source chartSource, kind, series, n int) ([]chartDatum, error) {
@@ -238,9 +290,10 @@ func (d *chartData) readSource(owner int, source chartSource, maxCount int) ([]c
 			if err != nil {
 				return nil, err
 			}
-			number := d.raw[ref.sheet][row*256+col]
+			datum := d.raw[ref.sheet][row*256+col]
+			datum.text = text
 			// Numeric-looking worksheet text is not a numeric series value.
-			points = append(points, chartDatum{text: text, value: number})
+			points = append(points, datum)
 		}
 	}
 	return points, nil
@@ -290,8 +343,8 @@ func (d *chartData) parseReference(owner int, formula []byte) (chartRange, error
 	return result, nil
 }
 
-func (d *chartData) rawCells(offset int) (map[int]sheetplot.ChartValue, error) {
-	values := make(map[int]sheetplot.ChartValue)
+func (d *chartData) rawCells(offset int) (map[int]chartDatum, error) {
+	values := make(map[int]chartDatum)
 	depth := 0
 	for {
 		if err := d.sink.ctx.Err(); err != nil {
@@ -343,7 +396,7 @@ func (d *chartData) rawCells(offset int) (map[int]sheetplot.ChartValue, error) {
 			}
 			for i := col; i <= last; i++ {
 				v := chartRK(le.Uint32(rec.data[6+6*(i-col):]))
-				d.setChartCell(values, row, i, v)
+				d.setChartCell(values, row, i, v, le.Uint16(rec.data[4+6*(i-col):]))
 			}
 			if d.budget < 0 {
 				return nil, ErrUnsupportedLayout
@@ -352,16 +405,20 @@ func (d *chartData) rawCells(offset int) (map[int]sheetplot.ChartValue, error) {
 		default:
 			continue
 		}
-		d.setChartCell(values, row, col, number)
+		d.setChartCell(values, row, col, number, le.Uint16(rec.data[4:]))
 		if d.budget < 0 {
 			return nil, ErrUnsupportedLayout
 		}
 	}
 }
 
-func (d *chartData) setChartCell(store map[int]sheetplot.ChartValue, row, col int, value float64) {
+func (d *chartData) setChartCell(store map[int]chartDatum, row, col int, value float64, xf uint16) {
 	if validChartNumber(value) {
-		store[row*256+col] = sheetplot.ChartValue{Number: value, Valid: true}
+		var format uint16
+		if int(xf) < len(d.catalog.xfFormats) {
+			format = d.catalog.xfFormats[xf]
+		}
+		store[row*256+col] = chartDatum{value: sheetplot.ChartValue{Number: value, Valid: true}, format: format}
 		d.budget--
 	}
 }

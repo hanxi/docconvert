@@ -41,6 +41,7 @@ type Block struct {
 	ColumnBreak              bool
 	Cells                    [][]Block
 	CellEdges                []int
+	RowHeight, CellPadding   float64 // Points. Negative row heights are exact.
 	Image                    officeart.Picture
 	ImageWidth, ImageHeight  float64
 	ImageStyle               PictureStyle
@@ -53,17 +54,40 @@ func (b Block) LineHeight(size, fallback float64) float64 {
 	if scale == 0 {
 		scale = fallback
 	}
+	// Word multiples are relative to the single line, whose height
+	// includes the ascender, descender and leading of the resolved face.
+	if b.LineSpacing.Multiple && b.SingleLineHeightScale > 0 {
+		return b.LineSpacing.Height(size*scale, size*scale)
+	}
 	return b.LineSpacing.Height(size, size*scale)
 }
 
 // FontSizeRun ends at a UTF-8 byte offset in Block.Text. Zero size and
 // DefaultFont use the layout's defaults for the story.
 type FontSizeRun struct {
-	End              int
-	Size             float64
-	Face             FontFace
-	Foreground       color.NRGBA // Unset uses the default text color.
-	IgnoreLineHeight bool
+	Picture                         *InlinePicture // Takes the place of one object replacement character.
+	End                             int
+	Size                            float64
+	Face                            FontFace
+	Foreground                      color.NRGBA // Unset uses the default text color.
+	Highlight                       color.NRGBA
+	Underline, Strike, DoubleStrike bool
+	Spacing                         float64 // Additional character spacing, in points.
+	Script                          byte    // 1 superscript, 2 subscript.
+	SmallCaps                       bool
+	Effects                         TextEffects
+	IgnoreLineHeight                bool
+}
+
+type TextEffects struct {
+	Outline, Shadow, Emboss, Imprint bool
+	Border                           TextBorder
+}
+
+type TextBorder struct {
+	Color color.NRGBA
+	Style byte // BrcType. Zero clears an inherited border.
+	Width byte // Eighths of a point.
 }
 
 // Each table level has its own row and current cell. A row at the next
@@ -157,7 +181,6 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 			defaultTab = float64(twips) / 20
 		}
 	}
-	preserveTabs := header || d.flatParagraphStyles != nil
 	var result []Block
 	var text strings.Builder
 	var notes []NoteRef
@@ -180,37 +203,55 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 	var character wordCharacterProperties
 	var endOfRun int
 	var singleLineScale float64
+	word6Container := d.word6 && d.flatParagraphStyles == nil
 	var face FontFace
 	var runSeen bool
 	cp := start
 	resolveCharacter := func(i int) (wordCharacterProperties, int) {
-		font := props.font
-		if font == 0 {
-			font = d.defaultFont
+		base := props.wordCharacterProperties
+		if base.font == 0 {
+			base.font = d.defaultFont
 		}
-		return d.characterRunAt(i, wordCharacterProperties{size: props.fontSize, font: font, emphasis: props.emphasis, foreground: props.foreground})
+		return d.characterRunAt(i, base)
 	}
-	appendRun := func(content string, size float64, face FontFace, foreground color.NRGBA, ignoreLineHeight bool) {
+	appendRun := func(content string, size float64, face FontFace, ch wordCharacterProperties, ignoreLineHeight bool) {
+		if ch.emphasis&charHidden != 0 {
+			return
+		}
+		smallCaps := ch.emphasis&(charSmallCaps|charCaps) == charSmallCaps && strings.IndexFunc(content, unicode.IsLower) >= 0
+		if smallCaps || ch.emphasis&charCaps != 0 {
+			content = strings.ToUpper(content)
+		}
+		prev := text.Len()
 		text.WriteString(content)
-		if n := len(sizes); n != 0 && sizes[n-1].Size == size && sizes[n-1].Face == face && sizes[n-1].Foreground == foreground && sizes[n-1].IgnoreLineHeight == ignoreLineHeight {
+		run := FontSizeRun{End: prev, Size: size, Face: face, Foreground: ch.foreground, Highlight: ch.highlight,
+			Underline: ch.emphasis&charUnderline != 0, Strike: ch.emphasis&charStrike != 0, DoubleStrike: ch.emphasis&charDoubleStrike != 0,
+			Effects: TextEffects{Outline: ch.emphasis&charOutline != 0, Shadow: ch.emphasis&charShadow != 0,
+				Emboss: ch.emphasis&charEmboss != 0, Imprint: ch.emphasis&charImprint != 0, Border: ch.border},
+			Spacing: float64(ch.spacingTwips) / 20, Script: ch.script, SmallCaps: smallCaps, IgnoreLineHeight: ignoreLineHeight}
+		if n := len(sizes); n != 0 && sizes[n-1] == run {
 			sizes[n-1].End = text.Len()
 		} else {
-			sizes = append(sizes, FontSizeRun{End: text.Len(), Size: size, Face: face, Foreground: foreground, IgnoreLineHeight: ignoreLineHeight})
+			run.End = text.Len()
+			sizes = append(sizes, run)
+		}
+	}
+	recordMetrics := func(ch wordCharacterProperties) {
+		scale := d.fontLineHeightScale(ch.font)
+		if !runSeen {
+			singleLineScale = scale
+			runSeen = true
+		} else if singleLineScale != scale {
+			singleLineScale = -1
 		}
 	}
 	putText := func(i int, content string) {
 		if !runSeen || i >= endOfRun {
 			character, endOfRun = resolveCharacter(i)
 			face = d.characterFace(character)
-			scale := d.fontLineHeightScale(character.font)
-			if !runSeen {
-				singleLineScale = scale
-				runSeen = true
-			} else if singleLineScale != scale {
-				singleLineScale = -1
-			}
+			recordMetrics(character)
 		}
-		appendRun(content, float64(character.size)/2, face, character.foreground, false)
+		appendRun(content, float64(character.size)/2, face, character, false)
 	}
 	takeText := func(block Block) Block {
 		block.Text = text.String()
@@ -218,18 +259,21 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 		block.FirstIndent = float64(int(props.leftIndent)+int(props.firstLineIndent)) / 20
 		block.RightIndent = float64(props.rightIndent) / 20
 		block.TopRule, block.BottomRule = props.topRule, props.bottomRule
-		if preserveTabs && strings.ContainsRune(block.Text, '\t') {
+		if strings.ContainsRune(block.Text, '\t') {
 			block.Tabs, block.DefaultTab = props.tabs, defaultTab
+			if word6Container {
+				block.applyHangingTab(props.leftIndent)
+			}
 		}
 		block.SeparateParagraphSpacing = separateSpacing
 		block.KeepLines = props.pagination.value&keepParagraphLines != 0
 		block.KeepWithNext = props.pagination.value&keepWithFollowingParagraph != 0
 		block.WidowControl = props.pagination.widowControl()
-		block.FontSize = float64(props.fontSize) / 2
+		block.FontSize = float64(props.size) / 2
 		if len(sizes) == 0 && d.text[cp] == '\r' {
 			// The paragraph mark carries the font for a blank line.
 			mark, _ := resolveCharacter(cp)
-			singleLineScale = d.fontLineHeightScale(mark.font)
+			recordMetrics(mark)
 			if mark.size != 0 {
 				block.FontSize = float64(mark.size) / 2
 			}
@@ -246,8 +290,8 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 			if !sizes[0].IgnoreLineHeight {
 				block.FontSize = sizes[0].Size
 			}
-			if sizes[0].Face != DefaultFont || sizes[0].Foreground.A != 0 || sizes[0].IgnoreLineHeight ||
-				block.LeftIndent != 0 || block.FirstIndent != 0 || block.RightIndent != 0 {
+			if sizes[0] != (FontSizeRun{End: len(block.Text), Size: block.FontSize}) ||
+				block.DefaultTab > 0 || block.LeftIndent != 0 || block.FirstIndent != 0 || block.RightIndent != 0 {
 				block.FontSizes = sizes
 				sizes = nil
 			}
@@ -284,7 +328,7 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 		if len(level.cells) == 0 || len(props.cellEdges) != len(level.cells)+1 || text.Len() != 0 || len(level.content) != 0 {
 			return fmt.Errorf("%w: incomplete Word table row at depth %d", ErrUnsupportedLayout, depth)
 		}
-		row := Block{Cells: level.cells, CellEdges: props.cellEdges}
+		row := Block{Cells: level.cells, CellEdges: props.cellEdges, RowHeight: float64(props.rowHeight) / 20, CellPadding: float64(props.cellGap) / 20}
 		if depth == 1 {
 			row.PageBreakBefore = pageBreak
 			result = append(result, row)
@@ -298,7 +342,8 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 	}
 	lastParagraph := -1
 	var previousRules paragraphRules
-	word6Container := d.word6 && d.flatParagraphStyles == nil
+	var previousStyle uint16
+	var previousContextual bool
 	appendParagraph := func() {
 		block := takeText(Block{Floating: floating, Notes: notes, Alignment: props.alignment,
 			BeforeSpacing: float64(props.spacing.before) / 20,
@@ -311,6 +356,15 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 				previous.BottomRule, block.TopRule = ParagraphRule{}, ParagraphRule{}
 			}
 		}
+		if lastParagraph >= 0 && lastParagraph == len(result)-1 && !block.PageBreakBefore && previousStyle == props.styleID {
+			if previousContextual {
+				result[lastParagraph].AfterSpacing = 0
+			}
+			if props.spacing.contextual {
+				block.BeforeSpacing = 0
+			}
+		}
+		previousStyle, previousContextual = props.styleID, props.spacing.contextual
 		lastParagraph, previousRules = len(result), props.paragraphRules
 		result = append(result, block)
 		notes = nil
@@ -397,7 +451,7 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 							if size == 0 {
 								size = float64(chp.size) / 2
 							}
-							appendRun(string(symbol), size, DefaultFont, chp.foreground, ignoreHeight)
+							appendRun(string(symbol), size, DefaultFont, chp, ignoreHeight)
 						}
 					}
 				}
@@ -426,11 +480,24 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 			if len(floating) != 0 {
 				return nil, fmt.Errorf("%w: Word floating and inline pictures share a paragraph", ErrUnsupportedLayout)
 			}
-			img, err := d.pictureAt(i)
+			img, err := d.pictureAt(ctx, i)
 			if err != nil {
 				return nil, fmt.Errorf("Word inline picture at CP %d: %w", i, err)
 			}
-			image := Block{Image: img.data, ImageWidth: img.width, ImageHeight: img.height, ImageStyle: img.style, Alignment: props.alignment}
+			// Keep body pictures at their exact character position. A line
+			// may have text on either side or several adjacent pictures.
+			if !header && !columns && i < d.ccpText && len(tables) == 0 {
+				ch, _ := resolveCharacter(i)
+				if ch.emphasis&charHidden == 0 {
+					recordMetrics(ch)
+					text.WriteRune('\ufffc')
+					sizes = append(sizes, FontSizeRun{End: text.Len(), Size: float64(ch.size) / 2, Picture: img})
+					paragraphHasPicture = true
+				}
+				endOfRun = i + 1
+				continue
+			}
+			image := Block{Image: img.Data, ImageWidth: img.Width, ImageHeight: img.Height, ImageStyle: img.Style, Alignment: props.alignment}
 			if len(tables) != 0 {
 				level := &tables[len(tables)-1]
 				if text.Len() > 0 || marker != "" {
@@ -522,14 +589,8 @@ func (d *document) paragraphs(ctx context.Context, start, end int, header, colum
 			}
 			pageBreak = true
 			paragraphStart = true
-		case '\t':
-			if preserveTabs {
-				putText(i, "\t")
-			} else {
-				putText(i, "    ")
-			}
 		default:
-			if ch >= 0x20 {
+			if ch == '\t' || ch >= 0x20 {
 				putText(i, string(ch))
 			}
 		}

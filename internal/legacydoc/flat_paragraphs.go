@@ -182,12 +182,9 @@ func flatWordParaStyles(data []byte, word1 bool) (*[256]paraProps, error) {
 			p.alignment = parent.alignment
 			p.leftIndent, p.rightIndent, p.firstLineIndent = parent.leftIndent, parent.rightIndent, parent.firstLineIndent
 			p.topRule, p.bottomRule = parent.topRule, parent.bottomRule
-			p.fontSize, p.font, p.emphasis = parent.fontSize, parent.font, parent.emphasis
+			p.wordCharacterProperties = parent.wordCharacterProperties
 		}
-		ch := applyFlatWordCharacter(characterGroups[style], word1, wordCharacterProperties{
-			size: p.fontSize, font: p.font, emphasis: p.emphasis,
-		})
-		p.fontSize, p.font, p.emphasis = ch.size, ch.font, ch.emphasis
+		p.wordCharacterProperties = applyFlatWordCharacter(characterGroups[style], word1, p.wordCharacterProperties)
 		var err error
 		resolved[style], err = readFlatParaSprms(p, groups[style])
 		state[style] = 2

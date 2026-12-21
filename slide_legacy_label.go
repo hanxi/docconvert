@@ -79,3 +79,39 @@ func (l *layout) legacySlideLabelInk(line legacySlideTextLine) (fixed.Rectangle2
 	}
 	return ink, true
 }
+
+type legacySlideFooters []fixed.Rectangle26_6
+
+// A slide copied from another presentation can retain its own footer
+// labels in addition to the current master's live fields. Move a colliding
+// label up to the preceding line, keeping the master and artwork fixed.
+func (l *layout) separateLegacySlideFooters(box *legacyppt.Element, shift float64, lines []legacySlideTextLine) {
+	if len(lines) != 1 || (!box.Inherited && len(l.slideFooters) == 0) || box.TextBox == nil ||
+		box.TextBox.FitPlaceholder || box.Style.Filled || box.Style.Stroked || !box.Image.Empty() || len(box.Paths) != 0 {
+		return
+	}
+	tr, line := box.Transform, lines[0]
+	if tr.A != 1 || tr.D != 1 || tr.B != 0 || tr.C != 0 || tr.Y+max(box.Height, line.height)+line.height < l.height || box.Height > 2*line.height {
+		return
+	}
+	ink, ok := l.legacySlideLabelInk(line)
+	if !ok || ink.Empty() {
+		return
+	}
+	ink = ink.Add(fixed.Point26_6{X: fixed.Int26_6(tr.X * 64), Y: fixed.Int26_6((tr.Y + shift + legacySlideLabelBaseline(line)) * 64)})
+	if box.Inherited {
+		if len(l.slideFooters) < 64 {
+			l.slideFooters = append(l.slideFooters, ink)
+		}
+		return
+	}
+	var move fixed.Int26_6
+	for _, master := range l.slideFooters {
+		if !ink.Intersect(master).Empty() {
+			move = max(move, ink.Max.Y-master.Min.Y+fixed.I(2))
+		}
+	}
+	if move > 0 && ink.Min.Y > move {
+		box.Transform.Y -= float64(move) / 64
+	}
+}

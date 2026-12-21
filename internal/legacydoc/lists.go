@@ -214,9 +214,7 @@ func (d *document) applyListMarker(block *Block, marker string, level wordListLe
 		if len(block.Tabs) == 0 {
 			block.Tabs = level.tabs
 		}
-		if len(block.Tabs) == 0 && block.LeftIndent > block.FirstIndent {
-			block.Tabs = []TabStop{{Position: indent.left, Alignment: TabLeft}}
-		}
+		block.applyHangingTab(indent.left)
 	case 1:
 		marker += " "
 	}

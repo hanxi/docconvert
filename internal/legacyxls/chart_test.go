@@ -226,7 +226,7 @@ func TestBIFFChartUsesReferencedNumericValuesAndDisplayedLabels(t *testing.T) {
 		sink:    &sink{ctx: t.Context(), book: book, workbookData: stream.Bytes(), numberFormats: map[uint16]string{164: "dd mmm yyyy"}},
 		sheets:  map[int]worksheet{0: {name: "Sheet1"}},
 		catalog: workbookCatalog{references: []sheetReference{{book: 0, first: 0, last: 0}}, localBooks: []bool{true}},
-		raw:     make(map[int]map[int]sheetplot.ChartValue), budget: maxCells, chartPointsRemaining: maxCells,
+		raw:     make(map[int]map[int]chartDatum), budget: maxCells, chartPointsRemaining: maxCells,
 	}
 	chart, err := source.resolve(pending)
 	if err != nil {
@@ -249,7 +249,41 @@ func TestBIFFChartUsesReferencedNumericValuesAndDisplayedLabels(t *testing.T) {
 	}
 	series := chart.Series[0]
 	if series.Name != "Retail" || series.Categories[0] != "January" || series.Categories[1] != "February" ||
-		series.Values[0] != (sheetplot.ChartValue{.2, true}) || series.Values[1] != (sheetplot.ChartValue{.3, true}) {
+		series.Values[0] != (sheetplot.ChartValue{Number: .2, Valid: true}) || series.Values[1] != (sheetplot.ChartValue{Number: .3, Valid: true}) {
 		t.Fatalf("chart lost numeric or formatted source data: %#v", series)
+	}
+}
+
+func TestBIFFAxisRelatedLineVisibility(t *testing.T) {
+	line := []byte{192, 192, 192, 0, 0, 0, 0xff, 0xff, 0, 0, 22, 0}
+	var axis sheetplot.ChartAxis
+	axis.HideGridlines = true
+	applyChartAxisLine(&axis, 0, line)
+	if axis.HideLine || axis.Line == nil || axis.Line.Width != .25 || !axis.HideGridlines {
+		t.Errorf("axis without a grid: %+v", axis)
+	}
+	applyChartAxisLine(&axis, 1, line)
+	if axis.HideGridlines || axis.Grid == nil || axis.Grid.Color != [3]uint8{192, 192, 192} {
+		t.Errorf("visible grid: %+v", axis)
+	}
+	line[4] = 5 // no line
+	applyChartAxisLine(&axis, 2, line)
+	if axis.HideGridlines {
+		t.Error("minor grid style changed the major grid")
+	}
+	applyChartAxisLine(&axis, 1, line)
+	applyChartAxisLine(&axis, 0, line)
+	if !axis.HideGridlines || !axis.HideLine {
+		t.Error("no-line style still visible")
+	}
+	line[8] = 4 // fAxisOn overrides lns=5 for the axis itself
+	applyChartAxisLine(&axis, 0, line)
+	if axis.HideLine || !axis.HideGridlines {
+		t.Error("axis override changed the grid")
+	}
+	line[8] = 1 // automatic ignores the stored color, width and line style
+	applyChartAxisLine(&axis, 1, line)
+	if axis.HideGridlines || axis.Grid != nil {
+		t.Error("automatic grid style lost")
 	}
 }

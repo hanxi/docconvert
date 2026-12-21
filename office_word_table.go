@@ -3,6 +3,8 @@ package docconvert
 import (
 	"math"
 
+	"github.com/signintech/gopdf"
+
 	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/hanxi/docconvert/internal/slidegeom"
 )
@@ -32,8 +34,10 @@ type wordCell struct {
 }
 
 type wordRow struct {
-	cells  []wordCell
-	height float64
+	padding float64
+	clip    bool
+	cells   []wordCell
+	height  float64
 }
 
 func (l *layout) measureWordBlock(block legacydoc.Block, width float64, replaceField func(string) (string, error)) ([]wordItem, float64, error) {
@@ -166,26 +170,32 @@ func (l *layout) drawWordItems(items []wordItem, left, y, width float64) (float6
 	return y, nil
 }
 
-const wordCellPadding = 3.0
+const wordTableBorder = .5
 
 func (l *layout) prepareWordRow(block legacydoc.Block, available float64, replaceField func(string) (string, error)) (wordRow, error) {
 	edges := block.CellEdges
-	indent := max(0, float64(edges[0])/20)
+	// Word measures the table origin to the text inset. Its border
+	// can extend into the page margin by half a cell gap.
+	gap := max(0, block.CellPadding)
+	indent := max(-min(gap, l.left), float64(edges[0])/20)
 	width := float64(edges[len(edges)-1]-edges[0]) / 20
-	scale := min(1, (available-indent)/width)
+	scale := min(1, (available+min(gap, l.right)-indent)/width)
 	if scale < .4 {
 		return wordRow{}, legacydoc.ErrUnsupportedLayout
 	}
-	row := wordRow{cells: make([]wordCell, len(block.Cells))}
+	row := wordRow{cells: make([]wordCell, len(block.Cells)), height: max(0, block.RowHeight), padding: 3}
+	if gap > 0 {
+		row.padding = gap * scale
+	}
 	for i, contents := range block.Cells {
 		cell := &row.cells[i]
 		cell.x = indent + float64(edges[i]-edges[0])*scale/20
 		cell.width = float64(edges[i+1]-edges[i]) * scale / 20
-		inner := cell.width - 2*wordCellPadding
+		inner := cell.width - 2*row.padding
 		if inner <= 0 {
 			return wordRow{}, legacydoc.ErrUnsupportedLayout
 		}
-		height := 2 * wordCellPadding
+		height := wordTableBorder
 		for j := range contents {
 			items, itemHeight, err := l.measureSpacedWordBlock(contents, j, inner, replaceField)
 			if err != nil {
@@ -196,14 +206,30 @@ func (l *layout) prepareWordRow(block legacydoc.Block, available float64, replac
 		}
 		row.height = max(row.height, height)
 	}
+	if block.RowHeight < 0 {
+		row.clip = row.height > -block.RowHeight
+		row.height = -block.RowHeight
+	}
 	return row, nil
 }
 
 func (l *layout) drawWordRow(row wordRow, left, y float64) error {
+	l.pdf.SaveGraphicsState()
+	defer l.pdf.RestoreGraphicsState()
+	l.pdf.SetLineWidth(wordTableBorder)
+	l.pdf.SetStrokeColor(0, 0, 0)
 	for _, cell := range row.cells {
 		x := left + cell.x
 		l.pdf.RectFromUpperLeft(x, y, cell.width, row.height)
-		if _, err := l.drawWordItems(cell.items, x+wordCellPadding, y+wordCellPadding, cell.width-2*wordCellPadding); err != nil {
+		if row.clip {
+			l.pdf.SaveGraphicsState()
+			l.pdf.ClipPolygon([]gopdf.Point{{X: x, Y: y}, {X: x + cell.width, Y: y}, {X: x + cell.width, Y: y + row.height}, {X: x, Y: y + row.height}})
+		}
+		_, err := l.drawWordItems(cell.items, x+row.padding, y+wordTableBorder/2, cell.width-2*row.padding)
+		if row.clip {
+			l.pdf.RestoreGraphicsState()
+		}
+		if err != nil {
 			return err
 		}
 	}

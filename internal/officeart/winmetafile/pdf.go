@@ -17,8 +17,12 @@ import (
 )
 
 // RenderPDF writes a Windows metafile as a single vector page using bundled fonts.
-func RenderPDF(data []byte, out io.Writer) error {
-	p, err := decode(data)
+func RenderPDF(data []byte, out io.Writer, font []byte) error {
+	var fallback fontLoader
+	if len(font) > 0 {
+		fallback = loadFace(font)
+	}
+	p, err := decode(data, fallback)
 	if err != nil {
 		return err
 	}

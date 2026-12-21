@@ -39,6 +39,7 @@ func TestPowerPoint95SlideTree(t *testing.T) {
 	le.PutUint32(charStyle, uint32(len(chars)))
 	le.PutUint16(charStyle[24:], 28)
 	charStyle[33] = 1
+	charStyle[28] = 3
 	paraStyle := make([]byte, 72)
 	le.PutUint32(paraStyle, uint32(len(chars)))
 	paraStyle[20], paraStyle[26], paraStyle[48] = 5, 'z', AlignCenter
@@ -92,7 +93,7 @@ func TestPowerPoint95SlideTree(t *testing.T) {
 		t.Fatalf("unexpected text or placement: %+v", item)
 	}
 	paragraph := item.TextBox.Paragraphs[0]
-	if paragraph.FontSize != 28 || paragraph.Alignment != AlignCenter || paragraph.Bullet != '❚' ||
+	if paragraph.FontFamily != "Arial" || paragraph.FontStyle != 3 || paragraph.Runs[0].FontStyle != 3 || !item.TextBox.FitPlaceholder || paragraph.FontSize != 28 || paragraph.Alignment != AlignCenter || paragraph.Bullet != '❚' ||
 		paragraph.Runs[0].End != len("Café") {
 		t.Fatalf("unexpected text formatting: %+v", paragraph)
 	}

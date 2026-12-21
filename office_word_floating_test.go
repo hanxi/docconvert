@@ -193,3 +193,38 @@ func TestLegacyWordPictureTransformsPreserveVectorAndText(t *testing.T) {
 		})
 	}
 }
+
+func TestWordInlinePicturesShareABaselineAndWrap(t *testing.T) {
+	ctx := t.Context()
+	l, err := NewOfficeConverter(goregular.TTF, "").newLayout(ctx, nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	l.width, l.height, l.left, l.right, l.top, l.bottom = 200, 200, 20, 20, 20, 20
+	first := &legacydoc.InlinePicture{Width: 40, Height: 35}
+	second := &legacydoc.InlinePicture{Width: 60, Height: 42}
+	p := legacydoc.Block{Text: "A\ufffc\ufffcB", FontSize: 12, FontSizes: []legacydoc.FontSizeRun{
+		{End: 1, Size: 12}, {End: 4, Size: 12, Picture: first}, {End: 7, Size: 12, Picture: second}, {End: 8, Size: 12},
+	}}
+	lines, heights, err := l.measureWordBodyLines(p, 160)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 1 || len(lines[0].fragments) != 4 || heights[0] < 42 || lines[0].pictureHeight != 42 {
+		t.Fatalf("mixed line %+v, heights %v", lines, heights)
+	}
+	lines, heights, err = l.measureWordBodyLines(p, 80)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(lines) != 2 || lines[0].pictureHeight != 35 || lines[1].pictureHeight != 42 || heights[0] >= heights[1] {
+		t.Fatalf("wrapping %+v, heights %v", lines, heights)
+	}
+	p = legacydoc.Block{Text: "\ufffc\ufffc", FontSize: 12, FontSizes: []legacydoc.FontSizeRun{
+		{End: 3, Size: 12, Picture: first}, {End: 6, Size: 12, Picture: second},
+	}}
+	lines, heights, err = l.measureWordBodyLines(p, 160)
+	if err != nil || len(lines) != 1 || lines[0].width != 100 || heights[0] != 42 {
+		t.Fatalf("picture-only line %+v, heights %v, err %v", lines, heights, err)
+	}
+}

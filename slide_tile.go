@@ -49,7 +49,7 @@ func (l *layout) drawOfficeTile(picture officeart.Picture, tile officeart.TileFi
 	if tile.Pattern && monochrome {
 		page = officeMaskTilePage(mask, tile, w, h, tw, th)
 	} else {
-		page, err = officeart.ImageTilePage(w, h, tw, th, img.Image)
+		page, err = officeart.ImageTilePage(w, h, tw, th, img.Image, 1)
 		if err != nil {
 			return err
 		}

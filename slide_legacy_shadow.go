@@ -3,6 +3,7 @@ package docconvert
 import (
 	"math"
 
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/hanxi/docconvert/internal/slidegeom"
 	"golang.org/x/image/font"
 	"golang.org/x/image/font/sfnt"
@@ -13,48 +14,58 @@ import (
 // searchable text run, even when a PDF reader ignores decorative tags.
 func (l *layout) drawLegacySlideTextShadows(lines []legacySlideTextLine, x, y, offset float64) error {
 	var paths []slidegeom.Path
-	var buf sfnt.Buffer
 	var segments int
 	for _, line := range lines {
 		if !line.shadow {
 			continue
 		}
-		face, err := l.officeFontMetrics(line.font)
+		var err error
+		paths, err = l.appendGlyphPaths(paths, &segments, line.text, line.font, line.size, line.x, line.y, 0)
 		if err != nil {
 			return err
-		}
-		size := fixed.Int26_6(math.Round(line.size * 64))
-		left := line.x
-		for _, r := range line.text {
-			if err := l.ctx.Err(); err != nil {
-				return err
-			}
-			glyph, err := face.GlyphIndex(&buf, r)
-			if err != nil {
-				return err
-			}
-			outline, err := face.LoadGlyph(&buf, glyph, size, nil)
-			if err != nil {
-				return err
-			}
-			segments += len(outline)
-			if segments > 100_000 {
-				return ErrOfficeTooLarge
-			}
-			if len(outline) > 0 {
-				paths = append(paths, slidegeom.Path{Segments: slideShadowOutline(outline, left, line.y)})
-			}
-			advance, err := face.GlyphAdvance(&buf, glyph, size, font.HintingNone)
-			if err != nil {
-				return err
-			}
-			left += float64(advance) / 64
 		}
 	}
 	if len(paths) == 0 {
 		return nil
 	}
 	return l.drawSlidePaths(paths, slidePathStyle{fill: &[3]uint8{}, nonZeroFill: true}, x+offset, y+offset, 1, 1)
+}
+
+// appendGlyphPaths shares the shadow geometry between slide titles and
+// decorated Word runs. Coordinates use a top-down baseline in points.
+func (l *layout) appendGlyphPaths(paths []slidegeom.Path, segments *int, text string, family legacydoc.FontFace, points, left, top, spacing float64) ([]slidegeom.Path, error) {
+	face, err := l.officeFontMetrics(family)
+	if err != nil {
+		return nil, err
+	}
+	size := fixed.Int26_6(math.Round(points * 64))
+	var buf sfnt.Buffer
+	for _, r := range text {
+		if err := l.ctx.Err(); err != nil {
+			return nil, err
+		}
+		glyph, err := face.GlyphIndex(&buf, r)
+		if err != nil {
+			return nil, err
+		}
+		outline, err := face.LoadGlyph(&buf, glyph, size, nil)
+		if err != nil {
+			return nil, err
+		}
+		*segments += len(outline)
+		if *segments > 100_000 {
+			return nil, ErrOfficeTooLarge
+		}
+		if len(outline) > 0 {
+			paths = append(paths, slidegeom.Path{Segments: slideShadowOutline(outline, left, top)})
+		}
+		advance, err := face.GlyphAdvance(&buf, glyph, size, font.HintingNone)
+		if err != nil {
+			return nil, err
+		}
+		left += float64(advance)/64 + spacing
+	}
+	return paths, nil
 }
 
 func slideShadowOutline(outline sfnt.Segments, x, y float64) []slidegeom.Segment {

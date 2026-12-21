@@ -1,18 +1,19 @@
 # Office and OFD regression fixtures / Office 与 OFD 回归样例
 
-The nine Office files are unchanged fixtures from [Apache POI at `e34e5aa20f91862c692afa6f5da86c5f1f32083f`](https://github.com/apache/poi/tree/e34e5aa20f91862c692afa6f5da86c5f1f32083f/test-data).
+The 31 Office files in this table are unchanged fixtures from [Apache POI at `e34e5aa20f91862c692afa6f5da86c5f1f32083f`](https://github.com/apache/poi/tree/e34e5aa20f91862c692afa6f5da86c5f1f32083f/test-data).
 
 | Files / 文件 | Upstream directory / 上游目录 |
 | --- | --- |
-| `SampleDoc.docx`, `SimpleHeadThreeColFoot.docx`, `TestTableCellAlign.docx` | `test-data/document/` |
-| `SampleSS.xlsx`, `WithChartSheet.xlsx`, `picture-and-shape-same-size.xlsx` | `test-data/spreadsheet/` |
-| `SampleShow.pptx`, `bar-chart.pptx`, `table-with-theme.pptx` | `test-data/slideshow/` |
+| `SampleDoc.docx`, `SimpleHeadThreeColFoot.docx`, `TestTableCellAlign.docx`, `ComplexNumberedLists.docx`, `NumberingWOverrides.docx`, `VariousPictures.docx`, `headerFooter.docx`, `table_footnotes.docx` | `test-data/document/` |
+| `SampleSS.xlsx`, `WithChartSheet.xlsx`, `picture-and-shape-same-size.xlsx`, `49156.xlsx`, `49273.xlsx`, `NumberFormatTests.xlsx`, `ShrinkToFit.xlsx`, `WithVariousData.xlsx`, `simple-monthly-budget.xlsx` | `test-data/spreadsheet/` |
+| `SampleShow.pptx`, `bar-chart.pptx`, `table-with-theme.pptx`, `54542_cropped_bitmap.pptx`, `WithMaster.pptx`, `backgrounds.pptx`, `bug64693.pptx`, `layouts.pptx`, `pie-chart.pptx`, `sample_pptx_grouping_issues.pptx`, `shapes.pptx`, `smartart-simple.pptx` | `test-data/slideshow/` |
+| `stress009.docx`, `stress020.xlsx` | `test-data/integration/` |
 
 The three OFD files (`hello.ofd`, `multi-doc.ofd`, and `shading.ofd`) are unchanged [ofd-creator fixtures from `ofd-fixtures` at `981fb916f570c436dad2177f9075c01aef4fb2e7`](https://github.com/zc310/ofd-fixtures/tree/981fb916f570c436dad2177f9075c01aef4fb2e7/testdata/ofd-creator).
 
 Both projects distribute these files under Apache License 2.0. See the [license text](../legacy/LICENSE-APACHE-POI.txt) and the [Apache POI notice](../legacy/NOTICE-APACHE-POI.txt).
 
-上表的九份 Office 样例取自所列 Apache POI 提交。三份 OFD 样例取自所列 `ofd-fixtures` 提交的 `testdata/ofd-creator/` 目录。文件均保留原始内容。两个项目均采用 Apache License 2.0，参见[许可证全文](../legacy/LICENSE-APACHE-POI.txt)和 [Apache POI 声明](../legacy/NOTICE-APACHE-POI.txt)。
+上表的 31 份 Office 样例取自所列 Apache POI 提交。三份 OFD 样例取自所列 `ofd-fixtures` 提交的 `testdata/ofd-creator/` 目录。文件均保留原始内容。两个项目均采用 Apache License 2.0，参见[许可证全文](../legacy/LICENSE-APACHE-POI.txt)和 [Apache POI 声明](../legacy/NOTICE-APACHE-POI.txt)。
 
 `plain-text.txt` is an original project fixture for searchable text conversion. `RadarFilled.xlsx` was generated for this project with XlsxWriter and contains a filled radar chart with five categories and two series.
 
@@ -29,3 +30,7 @@ Both projects distribute these files under Apache License 2.0. See the [license 
 `PercentStackedArea.xlsx` was generated with XlsxWriter. It exercises percentage ticks and filled bands between successive series, including a negative contribution.
 
 `PercentStackedArea.xlsx` 由本项目使用 XlsxWriter 生成，用来验证百分比刻度以及有负值时各系列间的填充区域。
+
+[`sample_zh.docx`](https://github.com/hanxi/docx2pdf-go/blob/2cca4f50c40b84a17cbd209b93cbeab47320ce3c/testdata/sample_zh.docx) is an unchanged [MIT-licensed](LICENSE-docx2pdf-go.txt) fixture for Chinese line wrapping, mixed English text and paragraph spacing.
+
+中文折行、中英混排与段落间距样例 `sample_zh.docx` 保留上游原始内容，来源和 MIT 许可证见上方链接。

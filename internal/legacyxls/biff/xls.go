@@ -32,11 +32,12 @@ type Sink interface {
 }
 
 type CellFormat struct {
+	Paint              CellPaint
+	FontID             uint16
 	HasAlignment, Wrap bool
 	Numeric            bool
 	Horizontal         HorizontalAlignment
 	FontSize           float64
-	XFIndex            uint16
 }
 
 type HorizontalAlignment uint8
@@ -51,6 +52,9 @@ const (
 const AlignCenterAcross HorizontalAlignment = 6
 
 type cellXF struct {
+	paint        CellPaint
+	used         byte
+	font, flags  uint16
 	numberFormat uint16
 	hasAlignment bool
 	alignment    byte
@@ -69,6 +73,8 @@ const (
 	recFormat8    = 0x041E
 	recFormat5    = 0x001E
 	recXF         = 0x00E0
+	recBlank      = 0x0201
+	recMulBlank   = 0x00be
 	recLabel      = 0x0204
 	recRString    = 0x00D6
 	recLabelSST   = 0x00FD
@@ -190,8 +196,8 @@ func ReadOld(ctx context.Context, stream []byte, sink Sink) (bool, error) {
 				style = formats.cellStyle(version, d[4:7])
 			}
 			switch rid {
-			case 0x0001: // BLANK can extend a center-across-selection heading.
-				emit = len(d) >= 7 && HorizontalAlignment(style.alignment&7) == AlignCenterAcross
+			case 0x0001: // BLANK can carry a border, shading or a centered heading.
+				emit = len(d) >= 7 && (HorizontalAlignment(style.alignment&7) == AlignCenterAcross || style.paint != (CellPaint{}))
 			case 2:
 				if len(d) >= 9 {
 					number = float64(binary.LittleEndian.Uint16(d[7:]))
@@ -246,7 +252,7 @@ func ReadOld(ctx context.Context, stream []byte, sink Sink) (bool, error) {
 			}
 			switch rid {
 			case 0x0201: // BLANK.
-				emit = len(d) >= 6 && HorizontalAlignment(style.alignment&7) == AlignCenterAcross
+				emit = len(d) >= 6 && (HorizontalAlignment(style.alignment&7) == AlignCenterAcross || style.paint != (CellPaint{}))
 			case 0x0203:
 				if len(d) >= 14 {
 					number = math.Float64frombits(binary.LittleEndian.Uint64(d[6:14]))
@@ -303,7 +309,7 @@ func ReadOld(ctx context.Context, stream []byte, sink Sink) (bool, error) {
 				value = formats.format(number, style.numberFormat)
 			}
 			if err := sink.Cell(row, col, value, CellFormat{
-				Numeric: numeric, HasAlignment: style.hasAlignment, Wrap: style.alignment&8 != 0,
+				Paint: style.paint, FontID: uint16(style.font), Numeric: numeric, HasAlignment: style.hasAlignment, Wrap: style.alignment&8 != 0,
 				Horizontal: HorizontalAlignment(style.alignment & 7), FontSize: formats.fontSize(style.font),
 			}); err != nil {
 				return true, err
@@ -465,8 +471,15 @@ func (wb *workbook) readGlobals() error {
 			if len(r.data) >= 4 {
 				xf.numberFormat = binary.LittleEndian.Uint16(r.data[2:])
 			}
-			if len(r.data) >= 20 && !wb.biff5 {
+			if len(r.data) >= 16 {
+				xf.font = binary.LittleEndian.Uint16(r.data)
+				xf.flags = binary.LittleEndian.Uint16(r.data[4:])
 				xf.hasAlignment, xf.alignment = true, r.data[6]
+				if wb.biff5 {
+					xf.paint, xf.used = biff5Paint(r.data), r.data[7]
+				} else if len(r.data) >= 20 {
+					xf.paint, xf.used = biff8Paint(r.data), r.data[9]
+				}
 			}
 			wb.xfs = append(wb.xfs, xf)
 		}
@@ -549,6 +562,26 @@ func (wb *workbook) readSheet(bs boundSheet) error {
 					depth++
 				case recEOF:
 					depth--
+				}
+			}
+		case recBlank, recMulBlank:
+			if len(r.data) < 6 {
+				continue
+			}
+			row, first, count := rc(r.data, 0), rc(r.data, 2), 1
+			if r.id == recMulBlank {
+				count = (len(r.data) - 6) / 2
+				if count < 1 || len(r.data) != 6+2*count || first+count > 256 || rc(r.data, len(r.data)-2) != first+count-1 {
+					continue
+				}
+			}
+			for i := 0; i < count; i++ {
+				c := cell{row: row, col: first + i, xf: binary.LittleEndian.Uint16(r.data[4+2*i:])}
+				format := wb.cellFormat(c)
+				if format.Paint != (CellPaint{}) {
+					if err := wb.sink.Cell(row, c.col, "", format); err != nil {
+						return err
+					}
 				}
 			}
 		case recLabel, recRString:
@@ -657,9 +690,17 @@ func (wb *workbook) readSheet(bs boundSheet) error {
 }
 
 func (wb *workbook) cellFormat(c cell) CellFormat {
-	result := CellFormat{Numeric: c.isNum, XFIndex: c.xf}
+	result := CellFormat{Numeric: c.isNum}
 	if int(c.xf) < len(wb.xfs) {
 		xf := wb.xfs[c.xf]
+		result.Paint, result.FontID = xf.paint, xf.font
+		if i := int(xf.flags >> 4); xf.flags&4 == 0 && i < len(wb.xfs) && wb.xfs[i].flags&4 != 0 {
+			parent := wb.xfs[i]
+			result.Paint.inherit(xf.used, parent.paint, parent.used)
+			if (xf.used|parent.used)&8 == 0 {
+				result.FontID = parent.font
+			}
+		}
 		result.HasAlignment = xf.hasAlignment
 		result.Wrap = xf.alignment&8 != 0
 		result.Horizontal = HorizontalAlignment(xf.alignment & 7)

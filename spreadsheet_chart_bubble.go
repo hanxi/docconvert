@@ -6,14 +6,23 @@ import (
 	"github.com/hanxi/docconvert/internal/sheetplot"
 )
 
-func chartBubbleBounds(chart sheetplot.Chart) (chartRect, float64) {
+type bubbleExtent struct{ visible, all chartRect }
+
+func chartBubbleBounds(chart sheetplot.Chart) (bubbleExtent, float64) {
 	left, right, bottom, top := math.Inf(1), math.Inf(-1), math.Inf(1), math.Inf(-1)
+	x0, x1, y0, y1 := left, right, bottom, top
 	largest := 0.0
 	for _, series := range chart.Series {
 		for i := range min(len(series.X), len(series.Values), len(series.BubbleSizes)) {
 			x, y, size := series.X[i], series.Values[i], series.BubbleSizes[i]
 			if !x.Valid || !y.Valid || !chart.XAxis.Accepts(x.Number) || !chart.YAxis.Accepts(y.Number) ||
-				!size.Valid || size.Number == 0 || size.Number < 0 && !chart.Bubbles.ShowNegative {
+				!size.Valid || size.Number == 0 {
+				continue
+			}
+			// A hidden negative size still supplies an X/Y coordinate.
+			x0, x1 = min(x0, x.Number), max(x1, x.Number)
+			y0, y1 = min(y0, y.Number), max(y1, y.Number)
+			if size.Number < 0 && !chart.Bubbles.ShowNegative {
 				continue
 			}
 			left, right = min(left, x.Number), max(right, x.Number)
@@ -22,23 +31,40 @@ func chartBubbleBounds(chart sheetplot.Chart) (chartRect, float64) {
 		}
 	}
 	if largest == 0 {
-		return chartRect{}, 0
+		return bubbleExtent{}, 0
 	}
-	return chartRect{x: left, y: bottom, w: right - left, h: top - bottom}, largest
+	return bubbleExtent{visible: chartRect{x: left, y: bottom, w: right - left, h: top - bottom}, all: chartRect{x: x0, y: y0, w: x1 - x0, h: y1 - y0}}, largest
 }
 
 // The default maximum diameter is a quarter of the shorter plot side.
 const defaultBubbleDiameter = .25
 
-func bubbleChartScale(axis sheetplot.ChartAxis, low, high, scale float64) (chartScale, error) {
+func (e bubbleExtent) axis(axis sheetplot.ChartAxis, scale float64, horizontal bool) (chartScale, error) {
+	low, high, outerLow, outerHigh := e.visible.y, e.visible.y+e.visible.h, e.all.y, e.all.y+e.all.h
+	if horizontal {
+		low, high, outerLow, outerHigh = e.visible.x, e.visible.x+e.visible.w, e.all.x, e.all.x+e.all.w
+	}
 	if axis.LogBase != 0 {
-		return makeLogChartScale(axis, low, high, 8)
+		return makeLogChartScale(axis, outerLow, outerHigh, 8)
 	}
 	// Expand automatic bounds so that the largest circle can fit even when
 	// its centre is at an extreme. Saved limits still specify the clip.
 	radiusFraction := defaultBubbleDiameter * (scale / 100) / 2
 	padding := (high - low) * radiusFraction / (1 - 2*radiusFraction)
-	return makeChartScale(axis, low-padding, high+padding, 8)
+	minValue, maxValue := min(low-padding, outerLow), max(high+padding, outerHigh)
+	if outerLow >= 0 && outerLow <= outerHigh/2 {
+		minValue = 0
+	}
+	if outerHigh <= 0 && outerHigh >= outerLow/2 {
+		maxValue = 0
+	}
+	if outerHigh > high {
+		maxValue = max(maxValue, outerHigh+(outerHigh-outerLow)*.05)
+	}
+	if outerLow < low {
+		minValue = min(minValue, outerLow-(outerHigh-outerLow)*.05)
+	}
+	return makeChartScale(axis, minValue, maxValue, 10)
 }
 
 func (l *layout) drawChartBubbles(chart sheetplot.Chart, plot chartRect, scaleX, scaleY chartScale, largest float64) error {
@@ -78,6 +104,7 @@ func (l *layout) drawChartBubbles(chart sheetplot.Chart, plot chartRect, scaleX,
 			if chart.Bubbles.VaryColors && len(chart.Series) == 1 {
 				color = sheetChartPalette[i%len(sheetChartPalette)]
 			}
+			color = chartPointColor(series, i, color)
 			l.pdf.SetFillColor(color[0], color[1], color[2])
 			l.pdf.SetStrokeColor(color[0], color[1], color[2])
 			circle := slideEllipsePoints(centerX-radius, centerY-radius, diameter, diameter)

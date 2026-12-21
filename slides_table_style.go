@@ -2,14 +2,17 @@ package docconvert
 
 import (
 	"archive/zip"
+	"cmp"
 	"context"
 	"encoding/xml"
 	"fmt"
 	"math"
+	"slices"
 	"strconv"
 	"strings"
 
 	"github.com/hanxi/docconvert/internal/officeart"
+	"github.com/xuri/excelize/v2"
 )
 
 type pptTableStyleList struct {
@@ -118,20 +121,25 @@ type pptNamedPaint struct {
 	pptPaint
 }
 
+type pptThemeFills struct {
+	Entries []struct {
+		XMLName xml.Name
+		pptPaint
+		pptTableGradient
+	} `xml:",any"`
+}
+
 type pptTableTheme struct {
 	Elements struct {
+		Major  pptTypeface `xml:"fontScheme>majorFont>latin"`
+		Minor  pptTypeface `xml:"fontScheme>minorFont>latin"`
 		Colors struct {
 			Entries []pptNamedPaint `xml:",any"`
 		} `xml:"clrScheme"`
 		Formats struct {
-			Fills struct {
-				Entries []struct {
-					XMLName xml.Name
-					pptPaint
-					pptTableGradient
-				} `xml:",any"`
-			} `xml:"fillStyleLst"`
-			Lines []pptTableLine `xml:"lnStyleLst>ln"`
+			Fills       pptThemeFills  `xml:"fillStyleLst"`
+			Backgrounds pptThemeFills  `xml:"bgFillStyleLst"`
+			Lines       []pptTableLine `xml:"lnStyleLst>ln"`
 		} `xml:"fmtScheme"`
 	} `xml:"themeElements"`
 }
@@ -177,37 +185,9 @@ func readPPTPart(ctx context.Context, files map[string]*zip.File, name string, t
 	return xml.Unmarshal(data, target)
 }
 
-func loadPPTTableTheme(ctx context.Context, files map[string]*zip.File, slide, deck map[string]packageTarget, slideMap *pptTableColorMap) (pptTableThemeContext, error) {
+func (styles *pptPlaceholderStyles) loadTheme(ctx context.Context, files map[string]*zip.File, deck map[string]packageTarget, slideMap *pptTableColorMap) (pptTableThemeContext, error) {
 	var result pptTableThemeContext
-	layoutName, err := pptRelationshipPart(slide, "slideLayout")
-	if err != nil {
-		return result, err
-	}
-	var layoutPart struct {
-		Map *pptTableColorMap `xml:"clrMapOvr>overrideClrMapping"`
-	}
-	if err := readPPTPart(ctx, files, layoutName, &layoutPart); err != nil {
-		return result, err
-	}
-	layoutRels, err := packageRelationships(ctx, files, layoutName)
-	if err != nil {
-		return result, err
-	}
-	masterName, err := pptRelationshipPart(layoutRels, "slideMaster")
-	if err != nil {
-		return result, err
-	}
-	var master struct {
-		Map *pptTableColorMap `xml:"clrMap"`
-	}
-	if err := readPPTPart(ctx, files, masterName, &master); err != nil {
-		return result, err
-	}
-	masterRels, err := packageRelationships(ctx, files, masterName)
-	if err != nil {
-		return result, err
-	}
-	themeName, err := pptRelationshipPart(masterRels, "theme")
+	themeName, err := pptRelationshipPart(styles.masterLayer.targets, "theme")
 	if err != nil {
 		return result, err
 	}
@@ -220,10 +200,10 @@ func loadPPTTableTheme(ctx context.Context, files map[string]*zip.File, slide, d
 	switch {
 	case slideMap != nil:
 		result.Map = slideMap
-	case layoutPart.Map != nil:
-		result.Map = layoutPart.Map
+	case styles.layoutMap != nil:
+		result.Map = styles.layoutMap
 	default:
-		result.Map = master.Map
+		result.Map = styles.masterMap
 	}
 	err = readPPTPart(ctx, files, themeName, &result.Theme)
 	return result, err
@@ -295,6 +275,26 @@ func (rgb pptTableRGB) transformed(color *pptColorValue) pptTableRGB {
 		if !ok {
 			continue
 		}
+		switch transform.XMLName.Local {
+		case "lumMod", "lumOff", "satMod", "satOff", "hueOff":
+			h, s, l := excelize.RGBToHSL(uint8(math.Round(r)), uint8(math.Round(g)), uint8(math.Round(b)))
+			switch transform.XMLName.Local {
+			case "hueOff":
+				h += ratio * 100000 / (360 * 60000)
+				h -= math.Floor(h)
+			case "lumMod":
+				l *= ratio
+			case "lumOff":
+				l += ratio
+			case "satMod":
+				s *= ratio
+			case "satOff":
+				s += ratio
+			}
+			red, green, blue := excelize.HSLToRGB(h, max(0, min(1, s)), max(0, min(1, l)))
+			r, g, b = float64(red), float64(green), float64(blue)
+			continue
+		}
 		ratio = max(0, min(1, ratio))
 		switch transform.XMLName.Local {
 		case "tint":
@@ -338,19 +338,7 @@ func (theme pptTableThemeContext) background(props pptTableProperties, style *pp
 		}
 		return pptTableBackground{Gradient: theme.gradient(fill.Gradient, pptTableRGB{}, width, height)}
 	case style.Background.Ref != nil:
-		ref := style.Background.Ref
-		fills := theme.Theme.Elements.Formats.Fills.Entries
-		if ref.Index <= 0 || ref.Index > len(fills) {
-			return pptTableBackground{}
-		}
-		fill := fills[ref.Index-1]
-		placeholder := theme.rgb(ref.pptPaint, pptTableRGB{})
-		switch fill.XMLName.Local {
-		case "solidFill":
-			return pptTableBackground{Solid: theme.rgb(fill.pptPaint, placeholder)}
-		case "gradFill":
-			return pptTableBackground{Gradient: theme.gradient(&fill.pptTableGradient, placeholder, width, height)}
-		}
+		return theme.referencedFill(style.Background.Ref, width, height)
 	}
 	return pptTableBackground{}
 }
@@ -373,12 +361,19 @@ func (theme pptTableThemeContext) gradient(src *pptTableGradient, placeholder pp
 	for _, stop := range src.Stops {
 		position, ok := pptPercentage(stop.Position)
 		c := theme.rgb(stop.pptPaint, placeholder)
-		if !ok || !c.ok || position < 0 || position > 1 ||
-			len(gradient.Stops) != 0 && position <= gradient.Stops[len(gradient.Stops)-1].Position {
+		if !ok || !c.ok || position < 0 || position > 1 {
 			return nil
 		}
 		gradient.Stops = append(gradient.Stops, officeart.GradientStop{Position: position,
 			Color: uint32(c.r) | uint32(c.g)<<8 | uint32(c.b)<<16, Transparency: c.transparency})
+	}
+	// PowerPoint can save stops out of order. Equal positions denote a
+	// hard transition and must retain their relative order.
+	slices.SortStableFunc(gradient.Stops, func(a, b officeart.GradientStop) int {
+		return cmp.Compare(a.Position, b.Position)
+	})
+	if gradient.Stops[0].Position == gradient.Stops[len(gradient.Stops)-1].Position {
+		return nil
 	}
 	return gradient
 }
@@ -484,12 +479,7 @@ func (theme pptTableThemeContext) cellPaint(props pptTableProperties, style *ppt
 				paint.Fill = theme.rgb(*solid, pptTableRGB{})
 			}
 		case region.Cell.FillRef != nil:
-			paint.Fill = pptTableRGB{}
-			ref := region.Cell.FillRef
-			fills := theme.Theme.Elements.Formats.Fills.Entries
-			if ref.Index > 0 && ref.Index <= len(fills) && fills[ref.Index-1].XMLName.Local == "solidFill" {
-				paint.Fill = theme.rgb(fills[ref.Index-1].pptPaint, theme.rgb(ref.pptPaint, pptTableRGB{}))
-			}
+			paint.Fill = theme.solidFillRef(region.Cell.FillRef)
 		}
 		if region.Text.defined() {
 			paint.Text.Color = theme.rgb(region.Text.pptPaint, pptTableRGB{})
@@ -544,4 +534,12 @@ func (theme pptTableThemeContext) cellPaint(props pptTableProperties, style *ppt
 		}
 	}
 	return paint
+}
+
+func (theme pptTableThemeContext) solidFillRef(ref *pptPaintRef) pptTableRGB {
+	fills := theme.Theme.Elements.Formats.Fills.Entries
+	if ref.Index > 0 && ref.Index <= len(fills) && fills[ref.Index-1].XMLName.Local == "solidFill" {
+		return theme.rgb(fills[ref.Index-1].pptPaint, theme.rgb(ref.pptPaint, pptTableRGB{}))
+	}
+	return pptTableRGB{}
 }

@@ -12,9 +12,10 @@ import (
 
 // fontSpec records the requested family, weight (100–900), and slant.
 type fontSpec struct {
-	Family string
-	Weight int
-	Italic bool
+	fallback *pdfw.FontFile
+	Family   string
+	Weight   int
+	Italic   bool
 }
 
 func (f fontSpec) bold() bool { return f.Weight >= 600 }
@@ -51,6 +52,8 @@ func pieces(f fontSpec, text string) []textPiece {
 			continue
 		case base.Has(r):
 			add(s, base)
+		case f.fallback != nil && f.fallback.Has(r):
+			add(s, f.fallback)
 		case unicode.IsSpace(r) || unicode.Is(unicode.Co, r): // a private character: no font says what it is
 			add(" ", base)
 		default:
@@ -74,7 +77,7 @@ func hasTextGlyphs(f fontSpec, text string) bool {
 		return false
 	}
 	for _, r := range text {
-		if r >= 0x20 && !unicode.IsSpace(r) && !face.Has(r) {
+		if r >= 0x20 && !unicode.IsSpace(r) && !face.Has(r) && (f.fallback == nil || !f.fallback.Has(r)) {
 			return false
 		}
 	}

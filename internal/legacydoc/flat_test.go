@@ -325,4 +325,7 @@ func TestFlatWord2CorpusRetainsStyleSizesAndUncachedSymbolFields(t *testing.T) {
 	if bullet.LeftIndent != 54 || bullet.FirstIndent != 36 || bullet.RightIndent != 12.25 {
 		t.Fatalf("unexpected paragraph indents: %v, %v, %v", bullet.LeftIndent, bullet.FirstIndent, bullet.RightIndent)
 	}
+	if len(bullet.Tabs) != 0 || bullet.DefaultTab != 36 {
+		t.Fatalf("Word 2 bullet should use the default tab grid, got %v, interval %v", bullet.Tabs, bullet.DefaultTab)
+	}
 }

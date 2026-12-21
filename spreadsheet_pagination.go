@@ -8,6 +8,7 @@ import (
 	"slices"
 	"strings"
 
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/hanxi/docconvert/internal/legacyppt"
 	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/hanxi/docconvert/internal/legacyxls/biff"
@@ -258,6 +259,7 @@ type sheetPagination struct {
 	centerVertically           bool
 	clipDrawingColumns         bool
 	fixedRowGeometry           bool
+	hatchLines                 int
 }
 
 type sheetRegion struct {
@@ -266,7 +268,12 @@ type sheetRegion struct {
 }
 
 type sheetPlacedCell struct {
+	face                      legacydoc.FontFace
+	dataBar                   sheetDataBar
+	pattern                   int
 	r                         cellRange
+	vertical                  string
+	textHeight                float64
 	lines                     []string
 	richLines                 []wordRunLine
 	clipRight                 int
@@ -276,6 +283,7 @@ type sheetPlacedCell struct {
 	fontSize                  float64
 	foreground                [3]uint8
 	fill                      color.NRGBA
+	background                color.NRGBA
 	leftOutside, rightOutside float64
 	centerAcross              bool
 }
@@ -385,6 +393,56 @@ func (sheet *sheetPagination) centerAcrossRanges() []cellRange {
 	return ranges
 }
 
+// BIFF2–4 can mark a group with a label followed by underlined blanks
+// above two or more subheadings. Keep
+// those columns together at automatic breaks, without merging the cells
+// or adding pages. Explicit page breaks still take precedence.
+func (sheet *sheetPagination) legacyHeadingBands() []cellRange {
+	var bands []cellRange
+	for y, row := range sheet.rows {
+		if y+1 >= len(sheet.rows) {
+			break
+		}
+		below := sheet.rows[y+1]
+		for x, value := range row {
+			if value == "" || x+1 >= len(below) {
+				continue
+			}
+			index := y*excelize.MaxColumns + x + 1
+			f := sheet.metadata.cellFormats[index]
+			line := f.Paint.Borders[biff.Bottom]
+			if f.Numeric || line.Style == 0 || f.Paint.Borders[biff.Right].Style != 0 {
+				continue
+			}
+			end := x + 1
+			for end < excelize.MaxColumns && (end >= len(row) || row[end] == "") {
+				next := sheet.metadata.cellFormats[index+end-x]
+				if next.Paint.Borders[biff.Bottom] != line || next.Paint.Borders[biff.Left].Style != 0 {
+					break
+				}
+				end++
+				if next.Paint.Borders[biff.Right].Style != 0 {
+					break
+				}
+			}
+			if end == x+1 || end > len(below) {
+				continue
+			}
+			labels := true
+			for col := x; col < end; col++ {
+				if below[col] == "" || sheet.metadata.cellFormats[index+excelize.MaxColumns+col-x].Numeric {
+					labels = false
+					break
+				}
+			}
+			if labels {
+				bands = append(bands, cellRange{x + 1, y + 1, end, y + 1})
+			}
+		}
+	}
+	return bands
+}
+
 func (sheet *sheetPagination) measure(row, blockEnd int, regions []sheetRegion) (sheetRowBlock, error) {
 	block := sheetRowBlock{row: row, panes: make([]sheetPaneBlock, len(sheet.panes)), heights: make([]float64, blockEnd-row+2)}
 	if err := sheet.l.setFont(sheet.size); err != nil {
@@ -407,10 +465,14 @@ func (sheet *sheetPagination) measure(row, blockEnd int, regions []sheetRegion) 
 			heights[y-row+1] = max(sheet.lineHeight+4*sheet.scale, heights[y-row+1])
 		}
 	}
+	var spill map[int]sheetTextSpill
+	if sheet.metadata.earlyBIFF && sheet.fixedRowGeometry && len(sheet.panes) > 1 {
+		spill = make(map[int]sheetTextSpill)
+	}
 	for i, pane := range sheet.panes {
 		// Keep the tallest wrapping requirement for each row across all panes
 		// so their content and automatic row breaks stay aligned.
-		if err := sheet.measurePane(row, blockEnd, pane, regions[i], heights, &block.panes[i]); err != nil {
+		if err := sheet.measurePane(row, blockEnd, pane, regions[i], heights, &block.panes[i], spill); err != nil {
 			return block, err
 		}
 	}
@@ -424,8 +486,47 @@ func (sheet *sheetPagination) measure(row, blockEnd int, regions []sheetRegion) 
 	return block, nil
 }
 
-func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, region sheetRegion, heights []float64, paint *sheetPaneBlock) error {
+// sheetTextSpill carries the unprinted suffix to an adjacent column pane
+// in the same print area. It never adds pages or crosses a populated cell.
+type sheetTextSpill struct {
+	font   *excelize.Font
+	column int
+	text   string
+	size   float64
+	color  [3]uint8
+}
+
+func (sheet *sheetPagination) splitPaneText(pane sheetPane, cell *sheetPlacedCell, size float64, font *excelize.Font, spill map[int]sheetTextSpill) error {
+	if len(cell.lines) != 1 || cell.clipRight != pane.area.right || cell.r.left < pane.firstColumn ||
+		pane.area.right == sheet.panes[len(sheet.panes)-1].area.right {
+		return nil
+	}
+	if err := sheet.l.setWordFont(cell.face, size); err != nil {
+		return err
+	}
+	available := pane.xs[len(pane.xs)-1] - pane.xs[cell.r.left-pane.area.left] - 2*sheet.scale
+	line := cell.lines[0]
+	for offset, r := range line {
+		advance, err := sheet.l.officeGlyphWidth(r)
+		if err != nil {
+			return err
+		}
+		if available < advance {
+			spill[cell.r.top] = sheetTextSpill{
+				column: pane.area.right + 1, text: line[offset:], size: size, color: cell.foreground, font: font,
+			}
+			cell.lines[0] = line[:offset]
+			break
+		}
+		available -= advance
+	}
+	return nil
+}
+
+func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, region sheetRegion, heights []float64, paint *sheetPaneBlock, spill map[int]sheetTextSpill) error {
 	for y := row; y <= blockEnd; y++ {
+		continued, pending := spill[y]
+		delete(spill, y)
 		for col := pane.area.left; col <= pane.area.right; {
 			cell := cellRange{col, y, col, y}
 			source := cell
@@ -456,6 +557,9 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 				value = sheet.rows[source.top-1][source.left-1]
 			}
 			index := source.left + excelize.MaxColumns*(source.top-1)
+			if display, ok := sheet.metadata.displayNumbers[index]; ok {
+				value = display
+			}
 			if value == "" && sheet.metadata.missing[index] {
 				ref, _ := excelize.CoordinatesToCellName(source.left, source.top)
 				formula, err := sheet.book.GetCellFormula(sheet.name, ref)
@@ -465,9 +569,12 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 				sheet.l.warnings[OfficeMissingFormulaResult] = true
 				value = "=" + formula
 			}
-			placement := sheetPlacedCell{r: cell, centerAcross: merge.centerAcross}
+			placement := sheetPlacedCell{r: cell, centerAcross: merge.centerAcross, dataBar: sheet.metadata.dataBars[index]}
+			if placement.dataBar.hideValue {
+				value = ""
+			}
 			cutMerge := source.left != cell.left || source.right != cell.right
-			if cutMerge && value != "" {
+			if cutMerge {
 				var err error
 				placement.leftOutside, err = sheet.columnSpanWidth(source.left, cell.left)
 				if err != nil {
@@ -480,12 +587,35 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 				width += placement.leftOutside + placement.rightOutside
 			}
 			format, known := sheet.metadata.cellFormats[index]
+			style := sheet.metadata.styles[sheet.metadata.cellStyles[index]]
+			placement.vertical = style.vertical
 			placement.foreground = sheet.metadata.cellColors[index]
+			font := sheet.metadata.legacyFonts[format.FontID]
+			if pending && cell.left == continued.column && cell.left == pane.firstColumn &&
+				value == "" && !merged && !sheet.metadata.formulaCells[index] {
+				value = continued.text
+				format = biff.CellFormat{Horizontal: biff.AlignLeft, FontSize: continued.size / sheet.scale}
+				placement.foreground = continued.color
+				font = continued.font
+			}
 			placement.fill = sheet.metadata.cellFills[index]
+			if !sheet.metadata.xlsx {
+				placement.fill, placement.background = style.fill, style.background
+			}
+			placement.pattern = style.pattern
 			placement.wrap = format.Wrap
 			wrapWidth := width - 4*sheet.scale
 			var textHeight float64
-			if rich, styled := sheet.metadata.richCells[index]; styled && value != "" {
+			rich, styled := sheet.metadata.richCells[index]
+			if font != nil && value != "" && (font.Strike || font.Underline != "" || format.Wrap || strings.IndexFunc(value, func(r rune) bool { return r > 255 }) >= 0) {
+				rich, styled = xlsxRichCell{font: font}, true
+			}
+			if !styled && value != "" && style.font != nil && officeTextFace(style.font.Family, false, false) != legacydoc.DefaultFont {
+				// Match the Normal-style column metrics with the face used
+				// to measure and paint text, including per-glyph fallback.
+				rich, styled = xlsxRichCell{font: style.font}, true
+			}
+			if styled && value != "" {
 				richWidth := max(1, wrapWidth)
 				if !format.Wrap {
 					richWidth = math.Inf(1)
@@ -512,6 +642,16 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 			if len(placement.richLines) == 0 {
 				if (known || sheet.fixedRowGeometry) && !format.Wrap {
 					if value != "" {
+						// Use the face that measured the source cell, including
+						// when the text continues on a later column pane.
+						if sheet.metadata.legacyFonts != nil {
+							if font != nil {
+								placement.face = officeTextFace(font.Family, font.Bold, font.Italic)
+							}
+							if err := sheet.l.setWordFont(placement.face, size); err != nil {
+								return err
+							}
+						}
 						placement.lines = strings.Split(sheet.l.printableOfficeText(value), "\n")
 					}
 				} else {
@@ -523,6 +663,20 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 				}
 				textHeight = float64(len(placement.lines)) * lineHeight
 			}
+			if style.shrink && wrapWidth > 0 {
+				if err := sheet.shrinkToFit(&placement, wrapWidth, size); err != nil {
+					return err
+				}
+				if len(placement.richLines) > 0 {
+					textHeight = 0
+					for _, line := range placement.richLines {
+						textHeight += max(sheet.lineHeight, line.size*1.25)
+					}
+				} else if placement.fontSize > 0 {
+					textHeight = placement.fontSize * 1.35 * float64(len(placement.lines))
+				}
+			}
+			placement.textHeight = textHeight
 			savedHeight := sheet.metadata.rowHeights[displayRow] > 0
 			if !sheet.fixedRowGeometry && !savedHeight {
 				requiredHeight := textHeight
@@ -534,7 +688,7 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 			}
 			if len(placement.lines)+len(placement.richLines) > 0 && (cutMerge || sheet.fixedRowGeometry || sheet.metadata.xlsx && (!format.Wrap || savedHeight)) {
 				placement.clipRight = cell.right
-				if !format.Wrap && !format.Numeric &&
+				if !format.Wrap && !style.shrink && !format.Numeric &&
 					(placement.alignment == biff.AlignGeneral || placement.alignment == biff.AlignLeft) &&
 					!merged {
 					for next := cell.right + 1; next <= pane.area.right; next++ {
@@ -549,6 +703,11 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 					// Unwrapped text can extend past the last used column into
 					// blank cells on this page without creating another page.
 					placement.spillToMargin = placement.clipRight == pane.area.right && pane.area.right == sheet.automaticAreaRight
+					if spill != nil {
+						if err := sheet.splitPaneText(pane, &placement, size, font, spill); err != nil {
+							return err
+						}
+					}
 				}
 			}
 			paint.cells = append(paint.cells, placement)
@@ -741,16 +900,29 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 	pane := sheet.panes[paneIndex]
 	row, heights := block.row, block.heights
 	for _, cell := range block.panes[paneIndex].cells {
-		if cell.fill.A == 0 {
+		if cell.fill.A == 0 && cell.dataBar.to <= cell.dataBar.from {
 			continue
 		}
 		x := pane.xs[cell.r.left-pane.area.left]
 		right := pane.xs[cell.r.right-pane.area.left+1]
 		y := sheet.l.y + heights[cell.r.top-row]
 		height := heights[cell.r.bottom-row+1] - heights[cell.r.top-row]
-		sheet.l.pdf.SetFillColor(cell.fill.R, cell.fill.G, cell.fill.B)
-		sheet.l.pdf.RectFromUpperLeftWithStyle(x, y, right-x, height, "F")
+		if cell.fill.A != 0 {
+			sheet.drawCellFill(cell, x, y, right-x, height)
+		}
+		if bar := cell.dataBar; bar.to > bar.from {
+			start := x - cell.leftOutside
+			span := right + cell.rightOutside - start
+			a, b := max(x, start+span*bar.from), min(right, start+span*bar.to)
+			if b > a && height > 0 {
+				sheet.l.pdf.SetFillColor(bar.color[0], bar.color[1], bar.color[2])
+				sheet.l.pdf.RectFromUpperLeftWithStyle(a, y, b-a, height, "F")
+			}
+		}
 	}
+	// Text and path fills share PDF's non-stroking color. The first
+	// unstyled cell must not inherit the last background or data bar.
+	sheet.l.pdf.SetTextColor(0, 0, 0)
 	for _, cell := range block.panes[paneIndex].cells {
 		x := pane.xs[cell.r.left-pane.area.left]
 		right := pane.xs[cell.r.right-pane.area.left+1]
@@ -767,6 +939,7 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 				sheet.l.pdf.RectFromUpperLeft(x, y, right-x, height)
 			}
 		}
+		sheet.drawCellBorders(cell, x, y, right, sheet.l.y+heights[cell.r.bottom-row+1])
 		padding := 2 * sheet.scale
 		lineHeight := sheet.lineHeight
 		if len(cell.lines) > 0 {
@@ -774,7 +947,7 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 			if cell.fontSize > 0 {
 				size, lineHeight = cell.fontSize, cell.fontSize*1.35
 			}
-			if err := sheet.l.setFont(size); err != nil {
+			if err := sheet.l.setWordFont(cell.face, size); err != nil {
 				return err
 			}
 		}
@@ -786,9 +959,24 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 			bottom := sheet.l.y + heights[cell.r.bottom-row+1]
 			sheet.l.pdf.SaveGraphicsState()
 			sheet.l.pdf.ClipPolygon([]gopdf.Point{{X: x, Y: y}, {X: right, Y: y}, {X: right, Y: bottom}, {X: x, Y: bottom}})
-			if !sheet.metadata.xlsx || !cell.wrap {
+			if sheet.metadata.xlsx && cell.wrap && len(cell.lines) > 1 {
+				// A fixed row may have room for the glyphs but not the
+				// default leading. Compress the leading before clipping.
+				if step := (bottom - y) / float64(len(cell.lines)); step < lineHeight && step >= lineHeight*.7 {
+					padding, lineHeight = 0, step
+				}
+			} else if !sheet.metadata.xlsx || !cell.wrap {
 				padding = 0
 				lineHeight = min(lineHeight, bottom-y)
+			}
+		}
+		height := heights[cell.r.bottom-row+1] - heights[cell.r.top-row]
+		if cell.textHeight > 0 && height > cell.textHeight {
+			switch cell.vertical {
+			case "center":
+				padding = (height - cell.textHeight) / 2
+			case "bottom":
+				padding = height - cell.textHeight
 			}
 		}
 		if len(cell.richLines) > 0 {
@@ -813,8 +1001,12 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 				case biff.AlignRight:
 					left = textRight - 2*sheet.scale - width
 				}
-				if cutMerge && (left >= right || left+width <= x) {
-					continue
+				if cutMerge {
+					line, left, width, err = sheet.l.visibleSheetText(line, left, x, right)
+					if err != nil {
+						return err
+					}
+					left = max(x, min(left, right-width))
 				}
 			}
 			if err := sheet.l.line(line, left, y+padding+float64(i)*lineHeight, lineHeight); err != nil {

@@ -115,7 +115,7 @@ func TestXLSXSeriesUsesLiveValuesAndSparseCacheFallback(t *testing.T) {
 		</numCache></numRef></val></ser></barChart>
 		<valAx><axPos val="l"/><majorUnit val="0.25"/></valAx></plotArea></chart></chartSpace>`
 	budget := 100
-	result, err := decodeDrawingChart(t.Context(), book, "Sheet1", []byte(chart), &budget)
+	result, err := decodeDrawingChart(t.Context(), book, "Sheet1", []byte(chart), &budget, workbookChartTheme(book))
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -127,5 +127,39 @@ func TestXLSXSeriesUsesLiveValuesAndSparseCacheFallback(t *testing.T) {
 		series.Values[0] != (sheetplot.ChartValue{Number: 12, Valid: true}) ||
 		series.Values[1] != (sheetplot.ChartValue{Number: 35, Valid: true}) {
 		t.Fatalf("chart value source selection changed: %+v", series)
+	}
+}
+
+func TestChartSheetGroupsSparseCategoriesAndKeepsPlotStyle(t *testing.T) {
+	const data = `<chartSpace><chart><plotArea><barChart><barDir val="col"/><ser>
+<cat><multiLvlStrRef><multiLvlStrCache>
+<lvl><pt idx="0"><v>Cost / tax</v></pt><pt idx="1"><v>Revenue</v></pt><pt idx="2"><v>Cost</v></pt><pt idx="3"><v>Revenue</v></pt></lvl>
+<lvl><pt idx="0"><v>2005</v></pt><pt idx="2"><v>2006</v></pt></lvl>
+</multiLvlStrCache></multiLvlStrRef></cat>
+<val><numLit><pt idx="0"><v>1</v></pt><pt idx="1"><v>2</v></pt><pt idx="2"><v>3</v></pt><pt idx="3"><v>4</v></pt></numLit></val></ser>
+</barChart><spPr><solidFill><srgbClr val="C0C0C0"/></solidFill></spPr></plotArea></chart></chartSpace>`
+	budget := 32
+	chart, err := decodeDrawingChart(t.Context(), nil, "", []byte(data), &budget, pptTableThemeContext{})
+	if err != nil {
+		t.Fatal(err)
+	}
+	if chart.PlotFill == nil || *chart.PlotFill != [3]uint8{192, 192, 192} || chart.BarGap == nil || *chart.BarGap != 150 {
+		t.Fatal("lost plot background or automatic column gap")
+	}
+	layout, err := NewOfficeConverter(goregular.TTF, "").newLayout(t.Context(), nil)
+	if err != nil {
+		t.Fatal(err)
+	}
+	plot := chartRect{50, 10, 320, 200}
+	for _, reversed := range []bool{false, true} {
+		chart.XAxis.Reverse = reversed
+		labels, extra, err := layout.planChartCategoryLabels(chart, chart.Series[0].Categories, 4, plot, plot)
+		if err != nil {
+			t.Fatal(err)
+		}
+		if len(labels) != 6 || labels[0].lines[0] != "Cost / tax" || labels[4].lines[0] != "2005" || labels[5].lines[0] != "2006" ||
+			labels[4].width != 158 || (labels[4].x > labels[5].x) != reversed || labels[4].offset != 1 || extra != chartCategoryLineHeight {
+			t.Fatalf("inconsistent category layout %+v, extra height %g", labels, extra)
+		}
 	}
 }

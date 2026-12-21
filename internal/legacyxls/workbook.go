@@ -1,4 +1,4 @@
-// Package legacyxls translates BIFF5/BIFF8 worksheets into the shared
+// Package legacyxls translates BIFF2–BIFF8 worksheets into the shared
 // spreadsheet layout pipeline. It keeps the original cell display strings.
 package legacyxls
 
@@ -7,6 +7,7 @@ import (
 	"context"
 	"encoding/binary"
 	"errors"
+	"image/color"
 	"strconv"
 	"strings"
 	"unicode/utf16"
@@ -35,36 +36,34 @@ type worksheet struct {
 }
 
 type sink struct {
-	ctx                 context.Context
-	book                *excelize.File
-	sheet               string
-	next                int
-	remaining           int
-	metadata            []worksheet
-	workbookData        []byte
-	biff8               bool
-	oldBIFF             bool
-	earlyFontSize       float64
-	earlyFontDigitWidth float64
-	codePage            uint16
-	numberFormats       biff.NumberFormats
-	charts              map[int][]pendingChart
-	pictures            map[string][]Picture
-	shapes              map[string][]Shape
-	drawingFonts        []drawingFont
-	drawingPalette      []uint32
-	pictureGroup        []byte
-	pictureStore        []artRecord
-	pictureCache        map[uint32]officeart.Picture
-	printGrids          map[string]bool
-	printHeadings       map[string]bool
-	printScales         map[string]int
-	cellFormats         map[string]map[int]biff.CellFormat
-	cellColors          map[string]map[int][3]uint8
-	xfColors            [][3]uint8
-	rowBreaks           map[string][]PageBreak
-	columnBreaks        map[string][]PageBreak
-	columnWidths        map[string]ColumnWidths
+	ctx            context.Context
+	book           *excelize.File
+	sheet          string
+	next           int
+	remaining      int
+	metadata       []worksheet
+	workbookData   []byte
+	biff8          bool
+	oldBIFF        bool
+	codePage       uint16
+	numberFormats  biff.NumberFormats
+	charts         map[int][]pendingChart
+	pictures       map[string][]Picture
+	shapes         map[string][]Shape
+	drawingFonts   []drawingFont
+	drawingPalette []uint32
+	pictureGroup   []byte
+	pictureStore   []artRecord
+	pictureCache   map[uint32]officeart.Picture
+	printGrids     map[string]bool
+	printHeadings  map[string]bool
+	printScales    map[string]int
+	cellFormats    map[string]map[int]biff.CellFormat
+	cellColors     map[string]map[int][3]uint8
+
+	rowBreaks    map[string][]PageBreak
+	columnBreaks map[string][]PageBreak
+	columnWidths map[string]ColumnWidths
 }
 
 // PageBreak follows After rows or columns and covers the inclusive
@@ -81,10 +80,13 @@ type ChartPrintSettings struct {
 
 // Workbook carries an in-memory OOXML sheet and BIFF print metadata.
 type Workbook struct {
+	fonts            []drawingFont
+	palette          []uint32
 	EarlyBIFF        bool
 	Cells            *bytes.Buffer
 	BandFontSize     float64
 	NormalFontSize   float64
+	NormalFontName   string
 	NormalDigitWidth float64 // Points. Zero when the Normal font's metrics are unavailable.
 	Order            []string
 	SheetLabels      map[string]string
@@ -103,6 +105,7 @@ type Workbook struct {
 }
 
 type workbookCatalog struct {
+	xfFormats           []uint16
 	sheets, chartSheets []worksheet
 	references          []sheetReference
 	localBooks          []bool
@@ -112,10 +115,25 @@ type workbookCatalog struct {
 	pictureGroup        []byte
 	bandFontSize        float64
 	normalFontSize      float64
+	normalFontName      string
 	normalDigitWidth    float64
 	drawingFonts        []drawingFont
 	drawingPalette      []uint32
-	xfColors            [][3]uint8
+}
+
+func compoundWorkbook(data []byte) ([]byte, error) {
+	container, err := cfb.Open(data)
+	if err != nil {
+		return nil, err
+	}
+	stream, ok := officebinary.RootStream(container, "Workbook")
+	if !ok {
+		stream, ok = officebinary.RootStream(container, "Book")
+	}
+	if !ok {
+		return nil, errors.New("legacy Excel workbook stream is missing")
+	}
+	return stream.Read(64<<20, "Workbook")
 }
 
 func Convert(ctx context.Context, data []byte) (*Workbook, error) {
@@ -136,18 +154,8 @@ func Convert(ctx context.Context, data []byte) (*Workbook, error) {
 			return nil, err
 		}
 	} else {
-		container, err := cfb.Open(data)
-		if err != nil {
-			return nil, err
-		}
-		stream, ok := officebinary.RootStream(container, "Workbook")
-		if !ok {
-			stream, ok = officebinary.RootStream(container, "Book")
-		}
-		if !ok {
-			return nil, errors.New("legacy Excel workbook stream is missing")
-		}
-		workbookData, err = stream.Read(64<<20, "Workbook")
+		var err error
+		workbookData, err = compoundWorkbook(data)
 		if err != nil {
 			return nil, err
 		}
@@ -165,8 +173,8 @@ func Convert(ctx context.Context, data []byte) (*Workbook, error) {
 		shapes: make(map[string][]Shape), drawingFonts: catalog.drawingFonts, drawingPalette: catalog.drawingPalette,
 		printGrids: make(map[string]bool), printHeadings: make(map[string]bool), printScales: make(map[string]int),
 		cellFormats: make(map[string]map[int]biff.CellFormat),
-		cellColors:  make(map[string]map[int][3]uint8), xfColors: catalog.xfColors,
-		rowBreaks: make(map[string][]PageBreak), columnBreaks: make(map[string][]PageBreak),
+		cellColors:  make(map[string]map[int][3]uint8),
+		rowBreaks:   make(map[string][]PageBreak), columnBreaks: make(map[string][]PageBreak),
 		columnWidths: make(map[string]ColumnWidths),
 	}
 	if len(catalog.sheets) != 0 {
@@ -191,20 +199,25 @@ func Convert(ctx context.Context, data []byte) (*Workbook, error) {
 	rendered.ColumnBreaks = adapter.columnBreaks
 	rendered.BandFontSize = catalog.bandFontSize
 	rendered.NormalFontSize = catalog.normalFontSize
+	rendered.NormalFontName = catalog.normalFontName
 	rendered.NormalDigitWidth = catalog.normalDigitWidth
 	if oldBIFF {
-		rendered.NormalFontSize = adapter.earlyFontSize
+		normal, _ := drawingFontForID(adapter.drawingFonts, 0)
+		rendered.NormalFontSize = normal.size
 		if rendered.NormalFontSize == 0 {
 			rendered.NormalFontSize = 10
 		}
 		rendered.BandFontSize = rendered.NormalFontSize
-		rendered.NormalDigitWidth = adapter.earlyFontDigitWidth
+		rendered.NormalFontName = normal.name
+		rendered.NormalDigitWidth = normal.digitAdvance * rendered.NormalFontSize
 	}
 	rendered.ColumnWidths = adapter.columnWidths
 	rendered.RowBreaks = adapter.rowBreaks
 	rendered.PrintScales = adapter.printScales
 	rendered.PrintHeadings = adapter.printHeadings
 	rendered.CellFormats = adapter.cellFormats
+	rendered.palette = adapter.drawingPalette
+	rendered.fonts = adapter.drawingFonts
 	rendered.CellColors = adapter.cellColors
 	rendered.Pictures = adapter.pictures
 	rendered.Shapes = adapter.shapes
@@ -282,15 +295,22 @@ func (s *sink) Cell(row, column int, value string, format biff.CellFormat) error
 		return err
 	}
 	index := column + 1 + excelize.MaxColumns*row
-	if value != "" && int(format.XFIndex) < len(s.xfColors) {
-		if rgb := s.xfColors[format.XFIndex]; rgb != ([3]uint8{}) {
+	font, hasFont := drawingFontForID(s.drawingFonts, format.FontID)
+	if hasFont && value != "" {
+		if font.size > 0 && font.size <= 409 {
+			format.FontSize = font.size
+		}
+		if rgb, ok := drawingTextColor(font.color, s.drawingPalette); ok && rgb != 0 && !(s.oldBIFF && font.color == 24) {
 			if s.cellColors[s.sheet] == nil {
 				s.cellColors[s.sheet] = make(map[int][3]uint8)
 			}
-			s.cellColors[s.sheet][index] = rgb
+			s.cellColors[s.sheet][index] = [3]uint8{uint8(rgb), uint8(rgb >> 8), uint8(rgb >> 16)}
 		}
 	}
-	if format.HasAlignment && (s.printScales[s.sheet] > 0 || s.oldBIFF && format.Horizontal == biff.AlignCenterAcross) {
+	centered := s.oldBIFF && format.Horizontal == biff.AlignCenterAcross
+	painted := format.Paint != (biff.CellPaint{})
+	styled := font.bold || font.italic || font.underline || font.strike
+	if painted || format.HasAlignment && (s.printScales[s.sheet] > 0 || styled || centered) {
 		formats := s.cellFormats[s.sheet]
 		if formats == nil {
 			formats = make(map[int]biff.CellFormat)
@@ -298,8 +318,8 @@ func (s *sink) Cell(row, column int, value string, format biff.CellFormat) error
 		}
 		formats[index] = format
 	}
-	if s.oldBIFF && value == "" && format.Horizontal == biff.AlignCenterAcross {
-		return nil // Retain the style without adding a printable blank cell.
+	if value == "" && (painted || centered) {
+		return nil // Keep formatting on empty cells without adding a value.
 	}
 	return s.book.SetCellStr(s.sheet, cell, value)
 }
@@ -356,18 +376,9 @@ func workbookSheets(data []byte) (workbookCatalog, error) {
 				}
 			}
 			if normal.size > 0 && normal.size <= 409 {
+				catalog.normalFontName = normal.name
 				catalog.normalFontSize = normal.size
 				catalog.normalDigitWidth = normal.digitAdvance * normal.size
-			}
-			catalog.xfColors = make([][3]uint8, len(xfFonts))
-			for i, id := range xfFonts {
-				font, ok := drawingFontForID(catalog.drawingFonts, id)
-				if !ok {
-					continue
-				}
-				if rgb, ok := drawingTextColor(font.color, catalog.drawingPalette); ok {
-					catalog.xfColors[i] = [3]uint8{uint8(rgb), uint8(rgb >> 8), uint8(rgb >> 16)}
-				}
 			}
 			return catalog, applyPrintNames(catalog.sheets, names, printReferences{
 				biff8: catalog.biff8, sheets: references, internalBooks: internalBooks,
@@ -382,13 +393,7 @@ func workbookSheets(data []byte) (workbookCatalog, error) {
 			}
 		case 0x0031: // FONT. The first font supplies the default header/footer size.
 			if len(catalog.drawingFonts) < 1022 {
-				var font drawingFont
-				if len(rec.data) >= 6 {
-					font.size, font.color = float64(le.Uint16(rec.data))/20, le.Uint16(rec.data[4:])
-				}
-				if len(rec.data) > 14 {
-					font.digitAdvance = standardFontDigitAdvance(rec.data[14:], catalog.biff8)
-				}
+				font := readFont(rec, false, catalog.biff8)
 				catalog.drawingFonts = append(catalog.drawingFonts, font)
 			}
 			if catalog.bandFontSize == 0 && len(rec.data) >= 2 {
@@ -404,21 +409,18 @@ func workbookSheets(data []byte) (workbookCatalog, error) {
 					id = le.Uint16(rec.data)
 				}
 				xfFonts = append(xfFonts, id)
+				var format uint16
+				if len(rec.data) >= 4 {
+					format = le.Uint16(rec.data[2:])
+				}
+				catalog.xfFormats = append(catalog.xfFormats, format)
 			}
 		case 0x0293: // STYLE. Built-in style 0 is Normal.
 			if len(rec.data) >= 4 && le.Uint16(rec.data)&0x8000 != 0 && rec.data[2] == 0 {
 				normalXF = int(le.Uint16(rec.data) & 0x0fff)
 			}
 		case 0x0092: // PALETTE
-			if len(rec.data) >= 2 {
-				count := int(le.Uint16(rec.data))
-				if count <= len(defaultDrawingPalette) && len(rec.data) == 2+count*4 {
-					catalog.drawingPalette = make([]uint32, count)
-					for i := range count {
-						catalog.drawingPalette[i] = le.Uint32(rec.data[2+i*4:]) & 0xffffff
-					}
-				}
-			}
+			catalog.drawingPalette = readPalette(rec.data)
 		case 0x00eb: // MSODRAWINGGROUP
 			catalog.pictureGroup, pos, err = collectWorkbookDrawingGroup(data, rec.data, pos)
 			if err != nil {
@@ -468,22 +470,53 @@ func workbookSheets(data []byte) (workbookCatalog, error) {
 	}
 }
 
-// standardFontDigitAdvance uses known digit metrics for legacy workbook
-// fonts and their substitutes, independent of the font used to draw the PDF.
-func standardFontDigitAdvance(data []byte, biff8 bool) float64 {
+// CarlitoDigitAdvance is the Calibri-compatible digit width in em.
+const CarlitoDigitAdvance = 1038.0 / 2048
+
+func readPalette(data []byte) []uint32 {
+	if len(data) < 2 {
+		return nil
+	}
+	count := int(le.Uint16(data))
+	if count > len(defaultDrawingPalette) || len(data) != 2+count*4 {
+		return nil
+	}
+	palette := make([]uint32, count)
+	for i := range count {
+		palette[i] = le.Uint32(data[2+i*4:]) & 0xffffff
+	}
+	return palette
+}
+
+// IndexedColor resolves saved cell colors and Excel's automatic colors.
+func (w *Workbook) IndexedColor(index byte) color.NRGBA {
+	if w.EarlyBIFF && (index == 24 || index == 25) {
+		index += 40
+	}
+	rgb, ok := drawingTextColor(uint16(index), w.palette)
+	if !ok {
+		return color.NRGBA{}
+	}
+	return color.NRGBA{R: byte(rgb), G: byte(rgb >> 8), B: byte(rgb >> 16), A: 255}
+}
+
+func standardFontName(data []byte, biff8 bool) string {
+	if len(data) == 0 {
+		return ""
+	}
 	count := int(data[0])
 	data = data[1:]
 	wide := false
 	if biff8 {
 		if len(data) == 0 {
-			return 0
+			return ""
 		}
 		wide, data = data[0]&1 != 0, data[1:]
 	}
 	var name string
 	if wide {
 		if len(data) < 2*count {
-			return 0
+			return ""
 		}
 		units := make([]uint16, count)
 		for i := range units {
@@ -494,7 +527,15 @@ func standardFontDigitAdvance(data []byte, biff8 bool) float64 {
 		// The font names with known metrics are all ASCII.
 		name = string(data[:count])
 	}
-	switch strings.ToLower(name) {
+	return strings.ToLower(name)
+}
+
+// standardFontDigitAdvance uses known digit metrics for legacy workbook
+// fonts and their substitutes, independent of the font used to draw the PDF.
+func standardFontDigitAdvance(name string) float64 {
+	switch name {
+	case "calibri", "carlito":
+		return CarlitoDigitAdvance
 	case "arial", "arial mt", "liberation sans":
 		return 1139.0 / 2048
 	case "times new roman", "liberation serif":

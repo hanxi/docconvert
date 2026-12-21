@@ -57,7 +57,7 @@ func kindOf(data []byte) Kind {
 
 // decode reads a WMF or EMF file, telling them by their headers. A
 // file damaged after its header is read as far as it goes.
-func decode(data []byte) (pic *Picture, err error) {
+func decode(data []byte, fallback fontLoader) (pic *Picture, err error) {
 	defer func() {
 		if recover() != nil {
 			pic, err = nil, ErrFormat
@@ -65,9 +65,9 @@ func decode(data []byte) (pic *Picture, err error) {
 	}()
 	switch kindOf(data) {
 	case EMF:
-		return decodeEMF(data)
+		return decodeEMF(data, fallback)
 	case WMF:
-		return decodeWMF(data)
+		return decodeWMF(data, fallback)
 	}
 	return nil, ErrFormat
 }

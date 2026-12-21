@@ -45,6 +45,8 @@ func (l *layout) drawTransformedOfficeShape(m slidegeom.Matrix, w, h, strokeWidt
 		return err
 	}
 	layer.width, layer.height = w, h
+	layer.fontData = l.fontData
+	layer.resolveFont, layer.substituteFonts = l.resolveFont, l.substituteFonts
 	if err := layer.page(); err != nil {
 		return err
 	}

@@ -239,8 +239,10 @@ func (d *ppt95Artwork) text(data, sides []byte, palette ppt95Palette) (string, *
 			}
 			fill := TextColor{RGB: color, Set: true}
 			font := d.font(binary.LittleEndian.Uint16(run.data))
+			fontStyle := binary.LittleEndian.Uint16(run.data[8:]) & 3
 			if stylePos == start {
 				p.FontSize, p.Color = size, fill
+				p.FontFamily, p.FontStyle = font.family, fontStyle
 				if bulletFlags&1 != 0 {
 					bulletFont := font
 					if bulletFlags&4 != 0 {
@@ -275,7 +277,7 @@ func (d *ppt95Artwork) text(data, sides []byte, palette ppt95Palette) (string, *
 				}
 			}
 			if to != stylePos {
-				p.Runs = append(p.Runs, TextRun{End: text.Len(), Size: size, Color: fill})
+				p.Runs = append(p.Runs, TextRun{End: text.Len(), Size: size, Color: fill, FontFamily: font.family, FontStyle: fontStyle})
 			}
 			if to == end {
 				break

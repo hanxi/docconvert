@@ -33,8 +33,13 @@ func (l *layout) prepareWordRuns(block legacydoc.Block, size float64, replace fu
 		if run.Size == 0 {
 			run.Size = size
 		}
-		body.ignoreLineHeight = run.IgnoreLineHeight
-		body.foreground = run.Foreground
+		if run.Picture != nil {
+			if err := l.appendWordPicture(&body, block, run.Picture, run.Size); err != nil {
+				return wordRunText{}, err
+			}
+			continue
+		}
+		body.useWordStyle(run)
 		if err := l.appendWordParagraphText(&body, text, run.Size, run.Face, block.DefaultTab > 0); err != nil {
 			return wordRunText{}, err
 		}
@@ -43,6 +48,21 @@ func (l *layout) prepareWordRuns(block legacydoc.Block, size float64, replace fu
 		return wordRunText{}, ErrInvalidOfficeDocument
 	}
 	return l.positionWordParagraph(body.text(size), block)
+}
+
+func (l *layout) appendWordPicture(body *wordRunBuilder, block legacydoc.Block, image *legacydoc.InlinePicture, size float64) error {
+	width := l.width - l.left - l.right - max(block.FirstIndent, block.LeftIndent) - block.RightIndent
+	height := l.height - l.top - l.bottom - .2*block.LineHeight(size, 1.45)
+	placement, err := measureWordPicture(legacydoc.Block{ImageWidth: image.Width, ImageHeight: image.Height, ImageStyle: image.Style}, width, height)
+	if err != nil {
+		return err
+	}
+	if body.body.Len() > maxText-len("\ufffc") {
+		return ErrOfficeTooLarge
+	}
+	body.body.WriteRune('\ufffc')
+	body.runs = append(body.runs, wordTextRun{end: body.body.Len(), picture: &wordInlinePicture{image, placement}, size: size})
+	return nil
 }
 
 func (l *layout) appendWordParagraphText(body *wordRunBuilder, text string, size float64, face legacydoc.FontFace, preserveTabs bool) error {
@@ -142,6 +162,9 @@ func (l *layout) drawMixedWordParagraph(block legacydoc.Block) error {
 					continue
 				}
 				lineHeight := block.LineHeight(maxSize, 1.45)
+				for _, line := range lines {
+					lineHeight = max(lineHeight, line.bodyHeight(block))
+				}
 				if lineHeight > height+.001 {
 					height = lineHeight
 					continue

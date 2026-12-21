@@ -117,18 +117,10 @@ func (run xlsxRichRun) face(base *excelize.Font) legacydoc.FontFace {
 	if family == "" {
 		family = base.Family
 	}
-	switch {
-	case bold && italic:
-		return legacydoc.DejaVuSansBoldOblique
-	case bold:
-		return legacydoc.DejaVuSansBold
-	case italic:
-		return legacydoc.DejaVuSansOblique
-	case strings.HasPrefix(strings.ToLower(family), "courier"):
+	if !bold && !italic && strings.EqualFold(family, "courier") {
 		return legacydoc.DejaVuSansMono
-	default:
-		return legacydoc.DefaultFont
 	}
+	return officeTextFace(family, bold, italic)
 }
 
 func (run xlsxRichRun) foreground(book *excelize.File, font *excelize.Font) color.NRGBA {
@@ -220,7 +212,14 @@ func (sheet *sheetPagination) drawXLSXRichCell(cell sheetPlacedCell, left, right
 			x = right - padding - line.width
 		}
 		height := max(sheet.lineHeight, line.size*1.25)
-		if !cutMerge || x < visibleRight && x+line.width > visibleLeft {
+		if cutMerge {
+			var err error
+			line, x, err = l.visibleSheetLine(line, x, visibleLeft, visibleRight)
+			if err != nil {
+				return err
+			}
+		}
+		if len(line.fragments) > 0 {
 			if err := l.drawWordRunLine(line, x, y, right-x, height, ""); err != nil {
 				return err
 			}
@@ -228,4 +227,64 @@ func (sheet *sheetPagination) drawXLSXRichCell(cell sheetPlacedCell, left, right
 		y += height
 	}
 	return l.setFont(sheet.size)
+}
+
+// Choose a single pane for each glyph in a merged heading. Painting the
+// whole line under two clipping paths cuts characters at the paper edge
+// and leaves a second copy in the searchable text.
+func (l *layout) visibleSheetText(text string, x, left, right float64) (string, float64, float64, error) {
+	start, end := -1, len(text)
+	origin, width := x, 0.0
+	for i, r := range text {
+		advance, err := l.pdf.MeasureTextWidth(string(r))
+		if err != nil {
+			return "", 0, 0, err
+		}
+		mid := x + advance/2
+		if mid >= right {
+			end = i
+			break
+		}
+		if mid >= left {
+			if start < 0 {
+				start = i
+				origin = x
+			}
+			width += advance
+		}
+		x += advance
+	}
+	if start < 0 {
+		return "", 0, 0, nil
+	}
+	return text[start:end], origin, width, nil
+}
+
+func (l *layout) visibleSheetLine(line wordRunLine, x, left, right float64) (wordRunLine, float64, error) {
+	shown := line
+	shown.fragments = nil
+	shown.width = 0
+	origin := x
+	for _, f := range line.fragments {
+		if f.text != "" && x+f.advance > left && x < right {
+			if err := l.setWordFont(f.face, f.size); err != nil {
+				return shown, 0, err
+			}
+			text, start, width, err := l.visibleSheetText(f.text, x, left, right)
+			if err != nil {
+				return shown, 0, err
+			}
+			if text != "" {
+				if len(shown.fragments) == 0 {
+					origin = start
+				}
+				copy := f
+				copy.text, copy.advance = text, width
+				shown.fragments = append(shown.fragments, copy)
+				shown.width += width
+			}
+		}
+		x += f.advance
+	}
+	return shown, max(left, min(origin, right-shown.width)), nil
 }

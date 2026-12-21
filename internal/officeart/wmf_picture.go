@@ -14,16 +14,16 @@ import (
 // DecodePowerPointWMF renders the raw Windows metafile stored in a
 // binary PowerPoint picture slot, including its source pixels and vector paths.
 func DecodePowerPointWMF(ctx context.Context, data []byte) (Picture, error) {
-	pdf, err := windowsMetafilePDF(ctx, data)
+	pdf, err := windowsMetafilePDF(ctx, data, nil)
 	return Picture{Vector: pdf}, err
 }
 
-func windowsMetafilePDF(ctx context.Context, data []byte) ([]byte, error) {
+func windowsMetafilePDF(ctx context.Context, data, font []byte) ([]byte, error) {
 	data, interpolate, err := prepareWindowsMetafile(data)
 	if err != nil {
 		return nil, err
 	}
-	pdf, err := renderMetafilePDF(data)
+	pdf, err := renderMetafilePDF(data, font)
 	if err == nil && interpolate {
 		return interpolateWMFPDF(ctx, pdf)
 	}
@@ -48,7 +48,7 @@ func prepareWindowsMetafile(data []byte) ([]byte, bool, error) {
 	if len(data) >= wmfPlaceableBytes && le.Uint32(data) == wmfPlaceableKey {
 		header = wmfPlaceableBytes
 	}
-	if len(data) < header+wmfHeaderBytes || len(data) > maxMetafileBytes ||
+	if len(data) < header+wmfHeaderBytes || len(data) > MaxMetafileBytes ||
 		(le.Uint16(data[header:]) != 1 && le.Uint16(data[header:]) != 2) || le.Uint16(data[header+2:]) != 9 {
 		return nil, false, fmt.Errorf("%w: WMF header", ErrUnsupportedImage)
 	}

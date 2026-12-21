@@ -53,6 +53,19 @@ func TestWord6StyleReadsPaddedNamesAndInheritsPointSize(t *testing.T) {
 	}
 }
 
+func TestPlainBodyKeepsDocumentTabInterval(t *testing.T) {
+	text := []rune("A\tB\r")
+	doc := document{text: text, ccpText: len(text), noteDop: make([]byte, 12)}
+	binary.LittleEndian.PutUint16(doc.noteDop[10:], 480)
+	blocks, err := doc.paragraphs(t.Context(), 0, len(text), false, false)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(blocks) != 1 || blocks[0].Text != "A\tB" || blocks[0].DefaultTab != 24 || len(blocks[0].FontSizes) != 1 {
+		t.Fatalf("expected a tabbed run with a 24 pt interval, got %+v", blocks)
+	}
+}
+
 func TestWordStyleTabsMergeWithParagraphOverrides(t *testing.T) {
 	le := binary.LittleEndian
 	table := []byte{4, 0, 2, 0, 10, 0}

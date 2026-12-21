@@ -65,6 +65,31 @@ func TestWord6SectionTitleKeepsBothParagraphRules(t *testing.T) {
 	if !foundTitle || len(rules) != 2 || min(rules[0], rules[1]) >= baseline || max(rules[0], rules[1]) <= baseline {
 		t.Fatalf("want two vector rules around the searchable title, got rules %v and title baseline %.2f (found %t)", rules, baseline, foundTitle)
 	}
+	page, err = document.Page(1)
+	if err != nil {
+		t.Fatal(err)
+	}
+	list, err = page.DisplayList(ctx)
+	if err != nil {
+		t.Fatal(err)
+	}
+	// The blank paragraph following heading 4 fits on the previous page.
+	// The second page starts with 4.1 at the top body baseline.
+	for _, item := range list.Items {
+		if run, ok := item.(*displaylist.TextRun); ok && len(run.Glyphs) != 0 {
+			var text strings.Builder
+			for _, glyph := range run.Glyphs {
+				text.WriteString(glyph.Text)
+			}
+			if strings.HasPrefix(text.String(), "4.1") {
+				if y := run.Glyphs[0].Origin.Y; math.Abs(y-96.3) > 1 {
+					t.Errorf("4.1 starts at %.2f pt, expected the first line", y)
+				}
+				return
+			}
+		}
+	}
+	t.Error("missing section 4.1 on page 2")
 }
 
 func TestEarlyWordCorpusKeepsTitleAndFooterRulesAsVectors(t *testing.T) {

@@ -11,7 +11,7 @@ import (
 
 // DecodePICT renders a standalone QuickDraw picture as a PDF form.
 func DecodePICT(ctx context.Context, data []byte) (Picture, error) {
-	if len(data) > maxMetafileBytes {
+	if len(data) > MaxMetafileBytes {
 		return Picture{}, ErrUnsupportedImage
 	}
 	if err := ctx.Err(); err != nil {

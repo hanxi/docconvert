@@ -25,11 +25,12 @@ type Picture struct {
 
 func (p Picture) Empty() bool { return len(p.Raster) == 0 && len(p.Vector) == 0 }
 
-const maxMetafileBytes = 8 << 20
+// MaxMetafileBytes limits an individual uncompressed picture.
+const MaxMetafileBytes = 8 << 20
 
-// DecodeWindowsMetafile converts a standalone DrawingML image part to a PDF form.
-func DecodeWindowsMetafile(ctx context.Context, data []byte) (Picture, error) {
-	if len(data) > maxMetafileBytes {
+// DecodeWindowsMetafile converts a standalone WMF or EMF to a PDF form.
+func DecodeWindowsMetafile(ctx context.Context, data, font []byte) (Picture, error) {
+	if len(data) > MaxMetafileBytes {
 		return Picture{}, ErrUnsupportedImage
 	}
 	if err := ctx.Err(); err != nil {
@@ -37,10 +38,11 @@ func DecodeWindowsMetafile(ctx context.Context, data []byte) (Picture, error) {
 	}
 	switch metafile.KindOf(data) {
 	case metafile.EMF:
-		page, err := renderMetafilePDF(data)
+		page, err := renderMetafilePDF(data, font)
 		return Picture{Vector: page}, err
 	case metafile.WMF:
-		return DecodePowerPointWMF(ctx, data)
+		page, err := windowsMetafilePDF(ctx, data, font)
+		return Picture{Vector: page}, err
 	default:
 		return Picture{}, ErrUnsupportedImage
 	}
@@ -164,7 +166,7 @@ func metafilePayload(data []byte) ([]byte, []byte, error) {
 	rawSize := uint64(binary.LittleEndian.Uint32(header))
 	compressedSize := uint64(binary.LittleEndian.Uint32(header[28:]))
 	payload := data[headerSize:]
-	if rawSize < 1 || rawSize > maxMetafileBytes ||
+	if rawSize < 1 || rawSize > MaxMetafileBytes ||
 		compressedSize == 0 || compressedSize > uint64(len(payload)) || header[33] != 0xfe {
 		return nil, nil, errors.New("invalid or oversized metafile payload")
 	}
@@ -191,17 +193,17 @@ func metafilePayload(data []byte) ([]byte, []byte, error) {
 }
 
 func metafilePDF(data []byte) ([]byte, error) {
-	pdf, err := renderMetafilePDF(data)
+	pdf, err := renderMetafilePDF(data, nil)
 	if errors.Is(err, ErrUnsupportedImage) && metafile.KindOf(data) == metafile.WMF {
-		return windowsMetafilePDF(context.Background(), data)
+		return windowsMetafilePDF(context.Background(), data, nil)
 	}
 	return pdf, err
 }
 
-func renderMetafilePDF(data []byte) ([]byte, error) {
+func renderMetafilePDF(data, font []byte) ([]byte, error) {
 	if kind := metafile.KindOf(data); kind == metafile.EMF || kind == metafile.WMF {
 		var shared bytes.Buffer
-		if err := winmetafile.RenderPDF(data, &shared); err == nil {
+		if err := winmetafile.RenderPDF(data, &shared, font); err == nil {
 			return shared.Bytes(), nil
 		}
 	}

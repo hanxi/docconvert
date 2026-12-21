@@ -27,4 +27,28 @@ const (
 	LiberationSansBold
 	LiberationSansItalic
 	LiberationSansBoldItalic
+	LiberationMono
+	LiberationMonoBold
+	LiberationMonoItalic
+	LiberationMonoBoldItalic
+	Carlito
+	CarlitoBold
+	CarlitoItalic
+	CarlitoBoldItalic
+	Caladea
+	CaladeaBold
+	CaladeaItalic
+	CaladeaBoldItalic
+	NotoSansSCBold
 )
+
+func (f FontFace) Bold() bool {
+	switch f {
+	case DejaVuSansBold, DejaVuSansBoldOblique, DomitianBold, DomitianBoldItalic,
+		HerosCondensedBold, HerosCondensedBoldItalic, LiberationSerifBold, LiberationSerifBoldItalic,
+		LiberationSansBold, LiberationSansBoldItalic, LiberationMonoBold, LiberationMonoBoldItalic,
+		CarlitoBold, CarlitoBoldItalic, CaladeaBold, CaladeaBoldItalic, NotoSansSCBold:
+		return true
+	}
+	return false
+}

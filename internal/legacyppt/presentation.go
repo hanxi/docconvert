@@ -27,6 +27,7 @@ const (
 var ErrUnsupportedLayout = errors.New("unsupported legacy PowerPoint drawing")
 
 type Element struct {
+	Inherited     bool // Master artwork or a footer field inherited by a slide.
 	Text          string
 	TextColor     uint32
 	TextBox       *TextBox
@@ -188,8 +189,11 @@ func readAt(ctx context.Context, data []byte, now time.Time) ([]Slide, error) {
 		if err != nil {
 			return nil, fmt.Errorf("slide %d footer: %w", index+1, err)
 		}
+		for i := range slide.Elements {
+			slide.Elements[i].Inherited = true
+		}
 		shapes = append(inherited, shapes...)
-		for _, shape := range shapes {
+		for i, shape := range shapes {
 			if isFooterPlaceholder(shape.placeholder) {
 				if footer.set && !footer.enabled(shape.placeholder) {
 					continue
@@ -202,6 +206,7 @@ func readAt(ctx context.Context, data []byte, now time.Time) ([]Slide, error) {
 			if err != nil {
 				return nil, fmt.Errorf("slide %d: %w", index+1, err)
 			}
+			item.Inherited = i < len(inherited)
 			slide.Elements = append(slide.Elements, item)
 		}
 		if len(shapes) == len(inherited) && len(ref.texts) > 0 {
@@ -376,17 +381,40 @@ func (s *ShapeStyle) resolveColors(scheme []byte) error {
 }
 
 func (d *deck) slideColors(slide record) []byte {
-	atom, _ := find(slide, rtSlideAtom)
-	if len(atom.body) >= 22 && binary.LittleEndian.Uint16(atom.body[20:])&flagMasterScheme != 0 {
-		masterID := binary.LittleEndian.Uint32(atom.body[12:])
-		if master, ok := d.master(masterID); ok {
-			if scheme, ok := find(master, rtColorScheme); ok {
-				return scheme.body
-			}
+	var fallback []byte
+	// Title slides can inherit through a title master. Some main masters
+	// list the menu of alternative schemes before the actual slide scheme.
+	for depth := 0; depth < 8; depth++ {
+		if colors := slideScheme(slide); colors != nil {
+			fallback = colors
+		}
+		atom, _ := find(slide, rtSlideAtom)
+		if slide.typ == rtMainMaster || len(atom.body) < 22 || binary.LittleEndian.Uint16(atom.body[20:])&flagMasterScheme == 0 {
+			break
+		}
+		master, ok := d.master(binary.LittleEndian.Uint32(atom.body[12:]))
+		if !ok || master.offset == slide.offset {
+			break
+		}
+		slide = master
+	}
+	return fallback
+}
+
+func slideScheme(slide record) []byte {
+	var fallback []byte
+	for _, scheme := range children(slide) {
+		if scheme.typ != rtColorScheme || len(scheme.body) != 32 {
+			continue
+		}
+		if scheme.instance == 1 {
+			return scheme.body
+		}
+		if fallback == nil || scheme.instance == 0 {
+			fallback = scheme.body
 		}
 	}
-	scheme, _ := find(slide, rtColorScheme)
-	return scheme.body
+	return fallback
 }
 
 func (d *deck) master(id uint32) (record, bool) {
@@ -459,21 +487,32 @@ type deck struct {
 	masterShapes      map[int][]shape
 }
 
-func open(c *cfb.Container, data []byte) (*deck, error) {
+func fontCollection(fonts record) map[uint16]string {
+	names := make(map[uint16]string)
+	for _, font := range children(fonts) {
+		if font.typ == rtFontEntityAtom && len(font.body) >= 64 {
+			name := decodeText(record{typ: rtTextCharsAtom, body: font.body[:64]})
+			names[font.instance], _, _ = strings.Cut(name, "\x00")
+		}
+	}
+	return names
+}
+
+func openDocument(c *cfb.Container, data []byte) (*deck, record, error) {
 	cu, err := readStream(c, currentUserStream)
 	if err != nil {
-		return nil, err
+		return nil, record{}, err
 	}
 	user, err := parseCurrentUser(cu)
 	if err != nil {
-		return nil, err
+		return nil, record{}, err
 	}
 	if user.encrypted {
-		return nil, fmt.Errorf("%w: password-protected presentation", extraction.ErrEncrypted)
+		return nil, record{}, fmt.Errorf("%w: password-protected presentation", extraction.ErrEncrypted)
 	}
 	dir, docID, err := persistDirectory(data, user.offsetToCurrentEdit)
 	if err != nil {
-		return nil, err
+		return nil, record{}, err
 	}
 	d := &deck{
 		data: data, dir: dir,
@@ -481,6 +520,14 @@ func open(c *cfb.Container, data []byte) (*deck, error) {
 		firstSlideNumber: 1, masterShapes: make(map[int][]shape),
 	}
 	document, err := d.container(docID, rtDocument)
+	if err != nil {
+		return nil, record{}, err
+	}
+	return d, document, nil
+}
+
+func open(c *cfb.Container, data []byte) (*deck, error) {
+	d, document, err := openDocument(c, data)
 	if err != nil {
 		return nil, err
 	}
@@ -516,13 +563,7 @@ func open(c *cfb.Container, data []byte) (*deck, error) {
 				d.documentLanguage = reader.readTextLanguage()
 			}
 			if fonts, ok := find(atom, rtFontCollection); ok {
-				d.fontNames = make(map[uint16]string)
-				for _, font := range children(fonts) {
-					if font.typ == rtFontEntityAtom && len(font.body) >= 64 {
-						name := decodeText(record{typ: rtTextCharsAtom, body: font.body[:64]})
-						d.fontNames[font.instance], _, _ = strings.Cut(name, "\x00")
-					}
-				}
+				d.fontNames = fontCollection(fonts)
 			}
 			if defaults, ok := find(atom, rtTextMasterStyle); ok {
 				d.documentTextStyle = readMasterTextStyle(defaults, d.fontNames)

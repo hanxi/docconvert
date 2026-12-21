@@ -28,7 +28,6 @@ import (
 	"context"
 	"encoding/binary"
 	"fmt"
-	"image/color"
 	"slices"
 	"sort"
 	"unicode/utf16"
@@ -140,6 +139,7 @@ type document struct {
 	word6                   bool
 	word6Text               oldTextEncoding
 
+	prints  objectPrints
 	stream  []byte // WordDocument
 	data    []byte // Data stream with embedded pictures and paragraph properties
 	bteChpx []byte
@@ -190,6 +190,7 @@ func parse(ctx context.Context, c *cfb.Container, limit int64) (*document, error
 	d := &document{stream: stream}
 	switch {
 	case nFib >= nFibWord97:
+		d.prints.container = c
 		err = d.parseWord97(ctx, c, flags, limit)
 	case nFib >= nFibWord6:
 		d.word6 = true
@@ -203,20 +204,61 @@ func parse(ctx context.Context, c *cfb.Container, limit int64) (*document, error
 	return d, nil
 }
 
-func (d *document) parseWord97(ctx context.Context, c *cfb.Container, flags uint16, limit int64) error {
-	s := d.stream
-	if len(s) < fib97MinLength {
-		return fmt.Errorf("%w: FIB truncated", extraction.ErrMalformedDocument)
+// FontNames reads only the Word 97 font table for browser font prefetch.
+// Older formats use built-in faces. The main reader validates the document.
+func FontNames(data []byte) []string {
+	const limit = 64 << 20
+	c, err := cfb.Open(data)
+	if err != nil {
+		return nil
 	}
+	entry, ok := officebinary.RootStream(c, "WordDocument")
+	if !ok {
+		return nil
+	}
+	s, err := entry.Read(limit, "WordDocument")
+	le := binary.LittleEndian
+	if err != nil || len(s) < fib97MinLength || le.Uint16(s) != wIdent || le.Uint16(s[2:]) < nFibWord97 {
+		return nil
+	}
+	flags := le.Uint16(s[fibFlags:])
+	if flags&(flagEncrypt|flagObfusc) != 0 {
+		return nil
+	}
+	table, err := word97Table(c, flags, limit)
+	if err != nil {
+		return nil
+	}
+	return word97Fonts(s, table)
+}
+
+func word97Fonts(stream, table []byte) []string {
+	le := binary.LittleEndian
+	fonts, err := slice(table, int(le.Uint32(stream[fib97Fonts:])), int(le.Uint32(stream[fib97Fonts+4:])), "SttbfFfn")
+	if err != nil {
+		return nil
+	}
+	return wordFontNames(fonts)
+}
+
+func word97Table(c *cfb.Container, flags uint16, limit int64) ([]byte, error) {
 	name := "0Table"
 	if flags&flagWhichTbl != 0 {
 		name = "1Table"
 	}
 	entry, ok := officebinary.RootStream(c, name)
 	if !ok {
-		return fmt.Errorf("%w: no %s stream", extraction.ErrMalformedDocument, name)
+		return nil, fmt.Errorf("%w: no %s stream", extraction.ErrMalformedDocument, name)
 	}
-	table, err := entry.Read(limit, name)
+	return entry.Read(limit, name)
+}
+
+func (d *document) parseWord97(ctx context.Context, c *cfb.Container, flags uint16, limit int64) error {
+	s := d.stream
+	if len(s) < fib97MinLength {
+		return fmt.Errorf("%w: FIB truncated", extraction.ErrMalformedDocument)
+	}
+	table, err := word97Table(c, flags, limit)
 	if err != nil {
 		return err
 	}
@@ -229,11 +271,7 @@ func (d *document) parseWord97(ctx context.Context, c *cfb.Container, flags uint
 			}
 		}
 	}
-	if size := int(binary.LittleEndian.Uint32(s[fib97Fonts+4:])); size > 0 {
-		if fonts, err := slice(table, int(binary.LittleEndian.Uint32(s[fib97Fonts:])), size, "SttbfFfn"); err == nil {
-			d.fontNames = wordFontNames(fonts)
-		}
-	}
+	d.fontNames = word97Fonts(s, table)
 
 	fcClx := int(binary.LittleEndian.Uint32(s[fib97Clx:]))
 	lcbClx := int(binary.LittleEndian.Uint32(s[fib97Clx+4:]))
@@ -612,6 +650,7 @@ func parsePlcPcd(plc []byte, word6 bool) ([]piece, error) {
 
 // paraProps are the paragraph properties the layout acts on.
 type paraProps struct {
+	styleID uint16
 	// inTable: the paragraph is in a table cell (or is a row mark).
 	inTable bool
 	// rowEnd: the paragraph holds only a table row mark.
@@ -620,6 +659,7 @@ type paraProps struct {
 	tableDepth                int64
 	pagination                paragraphPagination
 	cellEdges                 []int
+	rowHeight, cellGap        int16 // Twips. Negative row heights are exact.
 	alignment                 string
 	paragraphIndents
 	paragraphRules
@@ -627,10 +667,7 @@ type paraProps struct {
 	tabs       []TabStop
 	tabChanges []tabChange
 	list       listProperties
-	fontSize   uint16 // half-points
-	font       uint16 // One-based ASCII font index.
-	emphasis   byte
-	foreground color.NRGBA
+	wordCharacterProperties
 }
 
 // paraPropsAt returns the properties of the paragraph containing index i.
@@ -657,21 +694,23 @@ func (d *document) paraPropsAt(i int) (paraProps, error) {
 	if err != nil {
 		return paraProps{}, err
 	}
+	props.styleID = style
 	if int(style) < len(d.styles) && d.styles[style].kind == wordParagraphStyle {
 		props.spacing.inherit(d.styles[style].spacing)
 		props.pagination.inherit(d.styles[style].pagination)
 		props.paragraphRules.inherit(d.styles[style].paragraphRules)
 		props.paragraphIndents.inherit(d.styles[style].paragraphIndents)
-		props.list.inherit(d.styles[style].list)
+		// List levels provide their own paragraph indentation. A style's
+		// default indent must not mask an explicitly selected level.
+		inherited := d.styles[style].list
+		if props.list.hasIndex && props.list.index != 0 {
+			inherited.hasLeft, inherited.hasFirst = false, false
+		}
+		props.list.inherit(inherited)
 		props.tabs = d.styles[style].tabs
-		props.fontSize = d.styles[style].size
-		props.font = d.styles[style].font
-		props.foreground = d.styles[style].foreground
-		if d.word6 {
-			props.emphasis = d.styles[style].emphasis
-			if props.alignment == "" {
-				props.alignment = d.styles[style].alignment
-			}
+		props.wordCharacterProperties = d.styles[style].wordCharacterProperties
+		if props.alignment == "" {
+			props.alignment = d.styles[style].alignment
 		}
 	}
 	props.tabs = applyTabChanges(props.tabs, props.tabChanges)
@@ -773,6 +812,10 @@ func scanWord6ParaSprms(grl []byte) (paraProps, error) {
 			p.bottomRule, p.hasBottomRule = flatWordRule(binary.LittleEndian.Uint16(v)), true
 		case 31, 33, 34, 39, 41, 42:
 			p.hasOtherBorder = p.hasOtherBorder || binary.LittleEndian.Uint16(v) != 0
+		case 184:
+			p.cellGap = int16(binary.LittleEndian.Uint16(v))
+		case 189:
+			p.rowHeight = int16(binary.LittleEndian.Uint16(v))
 		case 188, 190:
 			p.cellEdges = tableEdges(v)
 		}
@@ -939,10 +982,16 @@ scan:
 			props.list.level, props.list.hasLevel = int(grpprl[i]), true
 		case 0x460b: // sprmPIlfo
 			props.list.index, props.list.hasIndex = int(int16(binary.LittleEndian.Uint16(grpprl[i:]))), true
+		case 0x840e, 0x845d: // sprmPDxaRight80, sprmPDxaRight
+			props.rightIndent, props.hasRightIndent = int16(binary.LittleEndian.Uint16(grpprl[i:])), true
 		case 0x840f, 0x845e: // sprmPDxaLeft80, sprmPDxaLeft
 			props.list.left, props.list.hasLeft = int16(binary.LittleEndian.Uint16(grpprl[i:])), true
+			props.leftIndent, props.hasLeftIndent = props.list.left, true
 		case 0x8411, 0x8460: // sprmPDxaLeft180, sprmPDxaLeft1
 			props.list.first, props.list.hasFirst = int16(binary.LittleEndian.Uint16(grpprl[i:])), true
+			props.firstLineIndent, props.hasFirstLineIndent = props.list.first, true
+		case 0x246d: // sprmPFContextualSpacing
+			props.spacing.contextual, props.spacing.hasContextual = set, true
 		case 0xc60d, 0xc615: // sprmPChgTabsPapx, sprmPChgTabs
 			if change, ok := readTabChange(grpprl[i+1:i+size], sprm == 0xc615); ok {
 				props.tabChanges = append(props.tabChanges, change)
@@ -954,7 +1003,7 @@ scan:
 			case 2:
 				props.alignment = "right"
 			default:
-				props.alignment = ""
+				props.alignment = "left"
 			}
 		case sprmPFInTable:
 			props.inTable = props.inTable || set
@@ -992,10 +1041,13 @@ scan:
 		case sprmTDefTable, sprmTDefTable10:
 			props.cellEdges = tableEdges(grpprl[i : i+size])
 			insertedRow = false // TDefTable already stores the horizontal origin.
+		case 0x9407: // sprmTDyaRowHeight
+			props.rowHeight = int16(binary.LittleEndian.Uint16(grpprl[i:]))
 		case 0x9601: // sprmTDxaLeft
 			rowLeft = int(int16(binary.LittleEndian.Uint16(grpprl[i:])))
 		case 0x9602: // sprmTDxaGapHalf
-			halfGap = int(int16(binary.LittleEndian.Uint16(grpprl[i:])))
+			props.cellGap = int16(binary.LittleEndian.Uint16(grpprl[i:]))
+			halfGap = int(props.cellGap)
 		case 0x7621: // sprmTInsert
 			if len(props.cellEdges) == 0 {
 				props.cellEdges = []int{0}

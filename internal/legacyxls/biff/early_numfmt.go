@@ -18,6 +18,8 @@ type earlyNumberFormats struct {
 }
 
 type earlyXF struct {
+	paint        CellPaint
+	used         byte
 	numberFormat uint16
 	alignment    byte
 	font         byte
@@ -52,7 +54,7 @@ func (f *earlyNumberFormats) read(id uint16, data []byte, codePage uint16) (bool
 		if id == 0x0043 && len(data) >= 4 {
 			f.xfs = append(f.xfs, earlyXF{
 				numberFormat: uint16(data[2] & 0x3f), alignment: data[3] & 7,
-				font: data[0], hasAlignment: true, hasFont: true,
+				font: data[0], hasAlignment: true, hasFont: true, paint: biff2Paint(data[3]),
 			})
 			return true, nil
 		}
@@ -65,7 +67,7 @@ func (f *earlyNumberFormats) read(id uint16, data []byte, codePage uint16) (bool
 			f.xfs = append(f.xfs, earlyXF{
 				numberFormat: uint16(data[1]), alignment: align,
 				font: data[0], hasAlignment: used&0x10 != 0, hasFont: used&8 != 0,
-				style: flags&4 != 0, parent: parent,
+				style: flags&4 != 0, parent: parent, paint: biff34Paint(data), used: used,
 			})
 			return true, nil
 		}
@@ -91,7 +93,7 @@ func (f *earlyNumberFormats) cellStyle(version uint8, style []byte) earlyXF {
 		if len(f.xfs) == 0 {
 			return earlyXF{
 				numberFormat: uint16(style[1] & 0x3f), alignment: style[2] & 7,
-				font: style[1] >> 6, hasAlignment: true, hasFont: true,
+				font: style[1] >> 6, hasAlignment: true, hasFont: true, paint: biff2Paint(style[2]),
 			}
 		}
 		index = int(style[0] & 0x3f)
@@ -106,6 +108,7 @@ func (f *earlyNumberFormats) cellStyle(version uint8, style []byte) earlyXF {
 	if !xf.style && xf.parent < len(f.xfs) {
 		parent := f.xfs[xf.parent]
 		if parent.style {
+			xf.paint.inherit(xf.used, parent.paint, parent.used)
 			if !xf.hasAlignment && !parent.hasAlignment {
 				xf.alignment = parent.alignment
 			}

@@ -2,11 +2,11 @@ package docconvert
 
 import (
 	"context"
-	"encoding/hex"
 	"encoding/xml"
 	"fmt"
 	"math"
 	"sort"
+	"strconv"
 	"strings"
 
 	"github.com/hanxi/docconvert/internal/sheetplot"
@@ -32,7 +32,8 @@ type chartXMLPoint struct {
 }
 
 type chartXMLCache struct {
-	Count *struct {
+	Format string `xml:"formatCode"`
+	Count  *struct {
 		Value int `xml:"val,attr"`
 	} `xml:"ptCount"`
 	Points []chartXMLPoint `xml:"pt"`
@@ -64,7 +65,9 @@ type chartXMLText struct {
 	Ref   *chartXMLRef `xml:"strRef"`
 	Rich  *struct {
 		Paragraphs []struct {
-			Parts []struct {
+			Default chartXMLFont `xml:"pPr>defRPr"`
+			Parts   []struct {
+				Font    chartXMLFont `xml:"rPr"`
 				XMLName xml.Name
 				Text    string `xml:"t"`
 			} `xml:",any"`
@@ -72,7 +75,24 @@ type chartXMLText struct {
 	} `xml:"rich"`
 }
 
+type chartXMLLabels struct {
+	Show     *chartXMLValue `xml:"showVal"`
+	Position chartXMLValue  `xml:"dLblPos"`
+	Format   chartXMLFormat `xml:"numFmt"`
+}
+
+type chartXMLFormat struct {
+	Code string `xml:"formatCode,attr"`
+}
+
 type chartXMLSeries struct {
+	Labels chartXMLLabels `xml:"dLbls"`
+	Points []struct {
+		Index *struct {
+			Value int `xml:"val,attr"`
+		} `xml:"idx"`
+		Fill pptPaint `xml:"spPr>solidFill"`
+	} `xml:"dPt"`
 	Index  *chartXMLNumber `xml:"idx"`
 	Order  *chartXMLNumber `xml:"order"`
 	Text   chartXMLText    `xml:"tx"`
@@ -83,12 +103,22 @@ type chartXMLSeries struct {
 	Sizes  chartXMLData    `xml:"bubbleSize"`
 	Marker *chartXMLValue  `xml:"marker>symbol"`
 	Style  struct {
-		Fill chartXMLValue `xml:"solidFill>srgbClr"`
-		Line chartXMLValue `xml:"ln>solidFill>srgbClr"`
+		Fill pptPaint `xml:"solidFill"`
+		Line struct {
+			Fill  pptPaint  `xml:"solidFill"`
+			Width int       `xml:"w,attr"`
+			None  *struct{} `xml:"noFill"`
+		} `xml:"ln"`
 	} `xml:"spPr"`
 }
 
 type chartXMLAxis struct {
+	SingleLevel *chartXMLValue `xml:"noMultiLvlLbl"`
+	Format      chartXMLFormat `xml:"numFmt"`
+	Grid        *struct {
+		Hidden *struct{} `xml:"spPr>ln>noFill"`
+	} `xml:"majorGridlines"`
+	Font     chartXMLFont    `xml:"txPr>p>pPr>defRPr"`
 	Position chartXMLValue   `xml:"axPos"`
 	Between  chartXMLValue   `xml:"crossBetween"`
 	Labels   chartXMLValue   `xml:"tickLblPos"`
@@ -103,6 +133,8 @@ type chartXMLAxis struct {
 }
 
 type chartXMLGroup struct {
+	Labels      chartXMLLabels `xml:"dLbls"`
+	BarGap      *chartXMLValue `xml:"gapWidth"`
 	XMLName     xml.Name
 	Group       chartXMLValue    `xml:"grouping"`
 	Direction   chartXMLValue    `xml:"barDir"`
@@ -118,9 +150,21 @@ type chartXMLGroup struct {
 	Axes        []chartXMLValue  `xml:"axId"`
 }
 
+type chartXMLFont struct {
+	Size   int   `xml:"sz,attr"`
+	Bold   *bool `xml:"b,attr"`
+	Italic *bool `xml:"i,attr"`
+	Latin  struct {
+		Name string `xml:"typeface,attr"`
+	} `xml:"latin"`
+}
+
 type chartXMLSpace struct {
-	XMLName xml.Name `xml:"chartSpace"`
-	Chart   struct {
+	Font     chartXMLFont `xml:"txPr>p>pPr>defRPr"`
+	NoFill   *struct{}    `xml:"spPr>noFill"`
+	NoBorder *struct{}    `xml:"spPr>ln>noFill"`
+	XMLName  xml.Name     `xml:"chartSpace"`
+	Chart    struct {
 		Title *struct {
 			Text chartXMLText `xml:"tx"`
 		} `xml:"title"`
@@ -128,8 +172,11 @@ type chartXMLSpace struct {
 		AutoTitleDeleted *struct {
 			Value bool `xml:"val,attr"`
 		} `xml:"autoTitleDeleted"`
-		Legend *struct{} `xml:"legend"`
-		Plot   struct {
+		Legend *struct {
+			Position chartXMLValue `xml:"legendPos"`
+		} `xml:"legend"`
+		Plot struct {
+			Fill     pptPaint        `xml:"spPr>solidFill"`
 			Category []chartXMLAxis  `xml:"catAx"`
 			Date     []chartXMLAxis  `xml:"dateAx"`
 			Value    []chartXMLAxis  `xml:"valAx"`
@@ -138,7 +185,7 @@ type chartXMLSpace struct {
 	} `xml:"chart"`
 }
 
-func decodeDrawingChart(ctx context.Context, book *excelize.File, sheet string, data []byte, budget *int) (sheetplot.Chart, error) {
+func decodeDrawingChart(ctx context.Context, book *excelize.File, sheet string, data []byte, budget *int, theme pptTableThemeContext) (sheetplot.Chart, error) {
 	var source chartXMLSpace
 	if err := xml.Unmarshal(data, &source); err != nil {
 		return sheetplot.Chart{}, err
@@ -182,12 +229,21 @@ func decodeDrawingChart(ctx context.Context, book *excelize.File, sheet string, 
 	var err error
 	read := xlsxChartValues{ctx: ctx, workbook: book, owner: sheet, budget: budget}
 	if source.Chart.Title != nil {
+		chart.TitleFont = source.Chart.Title.Text.titleFont()
 		chart.Title, err = read.label(source.Chart.Title.Text)
 		if err != nil {
 			return chart, err
 		}
 	}
-	chart.Legend = source.Chart.Legend != nil
+	chart.NoFill, chart.NoBorder = source.NoFill != nil, source.NoBorder != nil
+	chart.LabelSize = source.Font.points()
+	if fill := theme.rgb(source.Chart.Plot.Fill, pptTableRGB{}); fill.ok {
+		chart.PlotFill = &[3]uint8{fill.r, fill.g, fill.b}
+	}
+	if source.Chart.Legend != nil {
+		chart.Legend = true
+		chart.LegendDock = source.Chart.Legend.Position.Value
+	}
 	chart.EmptyCells = source.Chart.DisplayEmpty.Value
 	for _, axis := range append(source.Chart.Plot.Category, source.Chart.Plot.Date...) {
 		chart.XTitle, err = read.label(axis.Title)
@@ -195,12 +251,16 @@ func decodeDrawingChart(ctx context.Context, book *excelize.File, sheet string, 
 			return chart, err
 		}
 		chart.XAxis.Reverse = axis.Scale.Orientation.Value == "maxMin"
+		chart.SingleLevelLabels = axis.SingleLevel != nil && axis.SingleLevel.Value != "0" && axis.SingleLevel.Value != "false"
 		if chart.Kind == sheetplot.RadarChart {
 			chart.HideRadarLabels = axis.Labels.Value == "none"
 		}
 	}
 	for _, axis := range source.Chart.Plot.Value {
-		scale := sheetplot.ChartAxis{Reverse: axis.Scale.Orientation.Value == "maxMin"}
+		scale := sheetplot.ChartAxis{Reverse: axis.Scale.Orientation.Value == "maxMin", NumberFormat: axis.Format.Code, HideGridlines: axis.Grid == nil || axis.Grid.Hidden != nil}
+		if size := axis.Font.points(); size != 0 {
+			chart.LabelSize = size
+		}
 		if axis.Scale.LogBase != nil {
 			scale.LogBase = axis.Scale.LogBase.Value
 			if !(scale.LogBase >= 2 && scale.LogBase <= 1000) {
@@ -238,6 +298,9 @@ func decodeDrawingChart(ctx context.Context, book *excelize.File, sheet string, 
 	for i, group := range groups {
 		plot := plots[i]
 		plot.EmptyCells = chart.EmptyCells
+		if plot.BarGap != nil {
+			chart.BarGap = plot.BarGap
+		}
 		sort.SliceStable(group.Series, func(i, j int) bool {
 			return chartSeriesOrder(group.Series[i]) < chartSeriesOrder(group.Series[j])
 		})
@@ -250,6 +313,7 @@ func decodeDrawingChart(ctx context.Context, book *excelize.File, sheet string, 
 				series.Name = fmt.Sprintf("Series %d", len(chart.Series)+1)
 			}
 			series.Kind = plot.Kind
+			applyChartStyle(&series, theme, source, group, chart, len(chart.Series))
 			if plot.Kind == sheetplot.RadarChart {
 				series.Markers = group.Radar.Value == "marker"
 				if source.Marker != nil {
@@ -283,6 +347,13 @@ func (g chartXMLGroup) plotType() (sheetplot.Chart, error) {
 	var chart sheetplot.Chart
 	switch g.XMLName.Local {
 	case "barChart":
+		gap := 150.0 // OOXML default for a bar or column chart.
+		if g.BarGap != nil {
+			if value, err := strconv.ParseFloat(strings.TrimSuffix(g.BarGap.Value, "%"), 64); err == nil && value >= 0 && value <= 500 {
+				gap = value
+			}
+		}
+		chart.BarGap = &gap
 		chart.Kind = sheetplot.ColumnChart
 		if g.Direction.Value == "bar" {
 			chart.Kind = sheetplot.BarChart
@@ -351,18 +422,6 @@ func (r xlsxChartValues) series(chart sheetplot.Chart, data chartXMLSeries) (she
 	if err != nil {
 		return series, err
 	}
-	rgb := data.Style.Fill.Value
-	if chart.Kind == sheetplot.LineChart || chart.Kind == sheetplot.ScatterChart {
-		if data.Style.Line.Value != "" {
-			rgb = data.Style.Line.Value
-		}
-	}
-	if len(rgb) == 6 {
-		if color, err := hex.DecodeString(rgb); err == nil {
-			copy(series.Color[:], color)
-			series.HasColor = true
-		}
-	}
 	values := data.Val
 	if chart.XY() {
 		values = data.Y
@@ -401,6 +460,9 @@ func (r xlsxChartValues) series(chart sheetplot.Chart, data chartXMLSeries) (she
 		}
 		for _, point := range points {
 			series.Categories = append(series.Categories, point.Text)
+			if data.Cat.Multi != nil {
+				series.CategoryLevels = append(series.CategoryLevels, point.Levels)
+			}
 		}
 	}
 	if chart.Kind == sheetplot.BubbleChart {

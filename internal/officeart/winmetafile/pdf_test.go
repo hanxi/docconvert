@@ -34,7 +34,7 @@ func TestRenderWMFWithBundledFont(t *testing.T) {
 	wmf = append(wmf, record(0, nil)...)
 	le.PutUint32(wmf[6:], uint32(len(wmf)/2))
 
-	picture, err := decode(wmf)
+	picture, err := decode(wmf, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
@@ -49,11 +49,11 @@ func TestRenderWMFWithBundledFont(t *testing.T) {
 		t.Errorf("space received %.3f pt of extra spacing, want 6 pt", gap)
 	}
 	var output bytes.Buffer
-	if err := RenderPDF(wmf, &output); err != nil {
+	if err := RenderPDF(wmf, &output, nil); err != nil {
 		t.Fatal(err)
 	}
-	if !bytes.Contains(output.Bytes(), []byte("+GoRegular")) {
-		t.Fatal("PDF does not embed Go Regular")
+	if !bytes.Contains(output.Bytes(), []byte("+LiberationSans")) {
+		t.Fatal("PDF does not embed the Arial substitute")
 	}
 	doc, err := pdf.Open(t.Context(), bytes.NewReader(output.Bytes()), int64(output.Len()))
 	if err != nil {
@@ -73,5 +73,26 @@ func TestRenderWMFWithBundledFont(t *testing.T) {
 	}
 	if bounds := value.Bounds; bounds.Y0 < 0 || bounds.Y1 > 26 {
 		t.Fatalf("label is not near the top of the 72 pt page: %+v", bounds)
+	}
+}
+
+func TestLogFontDefaultCharsetUsesChineseFace(t *testing.T) {
+	for _, tt := range []struct {
+		face      string
+		set, want byte
+	}{
+		{"Microsoft YaHei UI", 1, 134}, {"@SimSun", 1, 134}, {"MingLiU", 1, 136},
+		{"Arial", 1, 1}, {"Microsoft YaHei", 0, 0}, {"SimHei", 128, 128},
+	} {
+		raw := make([]byte, 18+32)
+		raw[13] = tt.set
+		copy(raw[18:], tt.face)
+		f := logFont(&reader{b: raw}, false)
+		if f.charset != tt.want {
+			t.Errorf("%q charset %d became %d, want %d", tt.face, tt.set, f.charset, tt.want)
+		}
+		if tt.want == 134 && decodeANSI([]byte{0xce, 0xc4}, f.charset) != "文" {
+			t.Errorf("wrong code page for %q", tt.face)
+		}
 	}
 }

@@ -123,6 +123,9 @@ func (d *ppt95Artwork) slide(ctx context.Context, number int, page, master ppt95
 			return Slide{}, fmt.Errorf("master: %w", err)
 		}
 	}
+	for i := range slide.Elements {
+		slide.Elements[i].Inherited = true
+	}
 	slide.Elements, err = d.drawings(ctx, ppt95Find(page.parts, ppt95Objects), palette, slide.Elements, false, 0)
 	return slide, err
 }
@@ -272,6 +275,9 @@ func (d *ppt95Artwork) element(ctx context.Context, kind uint32, parts []ppt95Re
 	}
 	var err error
 	out.Text, out.TextBox, err = d.text(ppt95Find(parts, ppt95Text), sides, palette)
+	if kind == ppt95Placeholder && out.TextBox != nil {
+		out.TextBox.FitPlaceholder = true
+	}
 	return out, err
 }
 
