@@ -61,7 +61,7 @@ func (l *layout) sheetPanes(book *excelize.File, name string, metadata sheetPrin
 		if bodyWidth <= 0 {
 			return nil, 0, ErrOfficeTooLarge
 		}
-		after, err = scaledColumnEnds(area.left, after, titles, bodyWidth, columnWidth)
+		after, err = scaledColumnEnds(area.left, after, titles, bodyWidth, columnWidth, printableColumnMerges(metadata.columnMerges, area, titles))
 		if err != nil {
 			return nil, 0, err
 		}
@@ -132,9 +132,49 @@ func (l *layout) sheetPanes(book *excelize.File, name string, metadata sheetPrin
 	return panes, scale, nil
 }
 
+func printableColumnMerges(merges []cellRange, area cellRange, titles sheetBand) map[int]int {
+	var bands []sheetBand
+	for _, merge := range merges {
+		if merge.top < area.top || merge.top > area.bottom || merge.left < area.left || merge.right > area.right ||
+			titles.first > 0 && merge.left <= titles.last && merge.right >= titles.first {
+			continue
+		}
+		bands = append(bands, sheetBand{merge.left, merge.right})
+	}
+	slices.SortFunc(bands, func(a, b sheetBand) int { return cmp.Compare(a.first, b.first) })
+	result := make(map[int]int)
+	var first, last int
+	for _, band := range bands {
+		if band.first > last {
+			first = band.first
+		}
+		last = max(last, band.last)
+		result[first] = last
+	}
+	return result
+}
+
 // scaledColumnEnds inserts automatic breaks between manual stops using the
-// source print scale. Repeated title columns also occupy space on each page.
-func scaledColumnEnds(left int, manual []int, titles sheetBand, limit float64, width func(int) (float64, error)) ([]int, error) {
+// source print scale. Repeated titles also occupy space on each page. Keep
+// each merged band together when it fits on a page at that scale.
+func scaledColumnEnds(left int, manual []int, titles sheetBand, limit float64, width func(int) (float64, error), merges map[int]int) ([]int, error) {
+	ends, err := planColumnEnds(left, manual, titles, limit, width, merges)
+	if err != nil || len(merges) == 0 {
+		return ends, err
+	}
+	unrestricted, err := planColumnEnds(left, manual, titles, limit, width, nil)
+	if err != nil {
+		return nil, err
+	}
+	// Keep the original slices if respecting merged headings would introduce
+	// extra pages at the saved scale.
+	if len(unrestricted) < len(ends) {
+		return unrestricted, nil
+	}
+	return ends, nil
+}
+
+func planColumnEnds(left int, manual []int, titles sheetBand, limit float64, width func(int) (float64, error), merges map[int]int) ([]int, error) {
 	titleWidth := func(start int) (float64, error) {
 		var used float64
 		if titles.first != 0 {
@@ -163,7 +203,25 @@ func scaledColumnEnds(left int, manual []int, titles sheetBand, limit float64, w
 				return nil, err
 			}
 			insideTitles := titles.first > 0 && col >= titles.first && col <= titles.last
-			if w > 0 && used+w > limit+.001 && col > left && !(insideTitles && col > titles.first) {
+			breakBefore := w > 0 && used+w > limit+.001
+			if end, ok := merges[col]; ok && col > left && end <= right && !breakBefore {
+				groupWidth := w
+				for next := col + 1; next <= end; next++ {
+					nextWidth, err := width(next)
+					if err != nil {
+						return nil, err
+					}
+					groupWidth += nextWidth
+				}
+				if used+groupWidth > limit+.001 {
+					repeatedWidth, err := titleWidth(col)
+					if err != nil {
+						return nil, err
+					}
+					breakBefore = repeatedWidth+groupWidth <= limit+.001
+				}
+			}
+			if breakBefore && col > left && !(insideTitles && col > titles.first) {
 				ends = append(ends, col-1)
 				left = col
 				used, err = titleWidth(left)

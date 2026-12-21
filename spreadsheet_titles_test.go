@@ -76,12 +76,35 @@ func TestFixedPrintScaleReservesTitleWidthAtAutomaticColumnBreaks(t *testing.T) 
 		widths := []float64{40, 25, 50, 50, 40, 30}
 		return widths[col-1], nil
 	}
-	ends, err := scaledColumnEnds(2, []int{5, 6}, sheetBand{1, 1}, 120, width)
+	ends, err := scaledColumnEnds(2, []int{5, 6}, sheetBand{1, 1}, 120, width, nil)
 	if err != nil {
 		t.Fatal(err)
 	}
 	if want := []int{3, 4, 5, 6}; !slices.Equal(ends, want) {
 		t.Fatalf("column breaks %v, want %v", ends, want)
+	}
+}
+
+func TestAutomaticColumnBreakKeepsMergedHeadingTogether(t *testing.T) {
+	width := func(int) (float64, error) { return 35, nil }
+	area := cellRange{left: 1, top: 1, right: 5, bottom: 4}
+	merges := printableColumnMerges([]cellRange{{left: 3, top: 1, right: 4, bottom: 1}}, area, sheetBand{})
+	for _, tc := range []struct {
+		name  string
+		stops []int
+		limit float64
+		want  []int
+	}{
+		{name: "automatic break", stops: []int{5}, limit: 105, want: []int{2, 5}},
+		{name: "manual break takes precedence", stops: []int{3, 5}, limit: 105, want: []int{3, 5}},
+		{name: "merge too wide", stops: []int{5}, limit: 45, want: []int{1, 2, 3, 4, 5}},
+	} {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := scaledColumnEnds(area.left, tc.stops, sheetBand{}, tc.limit, width, merges)
+			if err != nil || !slices.Equal(got, tc.want) {
+				t.Fatalf("column ends = %v, %v, want %v", got, err, tc.want)
+			}
+		})
 	}
 }
 

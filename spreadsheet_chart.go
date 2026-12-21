@@ -8,6 +8,7 @@ import (
 
 	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/hanxi/docconvert/internal/sheetplot"
+	"github.com/hanxi/docconvert/internal/slidegeom"
 	"github.com/signintech/gopdf"
 )
 
@@ -44,6 +45,7 @@ type sheetChartPage struct {
 	Paper       *int               `xml:"paperSize,attr"`
 	Orientation string             `xml:"orientation,attr"`
 	Margins     *sheetChartMargins `xml:"-"`
+	Position    *slidegeom.Point   `xml:"-"`
 }
 
 func legacyChartPage(settings legacyxls.ChartPrintSettings) *sheetChartPage {
@@ -91,10 +93,17 @@ func (l *layout) standaloneChartWithPage(chart sheetplot.Chart, page *sheetChart
 	frame := chartRect{l.left, l.top, l.width - l.left - l.right, l.height - l.top - l.bottom}
 	scale := 1.0
 	if chart.Width > 0 && chart.Height > 0 {
-		scale = min(frame.w/chart.Width, frame.h/chart.Height)
-		w, h := chart.Width*scale, chart.Height*scale
-		frame.x, frame.y = frame.x+(frame.w-w)/2, frame.y+(frame.h-h)/2
-		frame.w, frame.h = w, h
+		if page != nil && page.Position != nil {
+			x, y := page.Position.X, page.Position.Y
+			scale = min(frame.w/(x+chart.Width), frame.h/(y+chart.Height))
+			frame.x, frame.y = frame.x+x*scale, frame.y+y*scale
+			frame.w, frame.h = chart.Width*scale, chart.Height*scale
+		} else {
+			scale = min(frame.w/chart.Width, frame.h/chart.Height)
+			w, h := chart.Width*scale, chart.Height*scale
+			frame.x, frame.y = frame.x+(frame.w-w)/2, frame.y+(frame.h-h)/2
+			frame.w, frame.h = w, h
+		}
 	}
 	return l.sheetChart(chart, frame, scale, chartLabelBounds{frame.x, frame.x + frame.w})
 }

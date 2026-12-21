@@ -14,6 +14,33 @@ import (
 	"golang.org/x/image/font/gofont/goregular"
 )
 
+func TestXLSXImplicitColumnWidthUsesReplacementFontMetrics(t *testing.T) {
+	book := excelize.NewFile()
+	defer book.Close()
+	const sheet = "Sheet1"
+	if err := book.SetColWidth(sheet, "B", "B", 15); err != nil {
+		t.Fatal(err)
+	}
+	metrics := sheetColumnMetrics{
+		xlsxDefaultDigitWidth: 6,
+		xlsxSavedColumns:      []bool{false, false, true},
+	}
+	for i, name := range []string{"A", "B"} {
+		width, err := book.GetColWidth(sheet, name)
+		if err != nil {
+			t.Fatal(err)
+		}
+		want := width*6 + 4
+		if name == "B" {
+			want = 15*5.25 + 4
+		}
+		got, err := metrics.points(book, sheet, i+1)
+		if err != nil || got != want {
+			t.Fatalf("column %s width = %g, %v, want %g", name, got, err, want)
+		}
+	}
+}
+
 func TestLegacyXLSColumnWidthsUseNormalStyleAndWorkbookDefaults(t *testing.T) {
 	le := binary.LittleEndian
 	words := func(values ...uint16) []byte {

@@ -307,6 +307,19 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 		return ErrInvalidOfficeDocument
 	}
 	centerHorizontally := margins.Horizontally != nil && *margins.Horizontally
+	if metadata.xlsx && !metadata.columnMetrics.xlsxSavedDefault {
+		normal, err := book.GetStyle(0)
+		if err != nil {
+			return err
+		}
+		size := 11.0
+		if normal.Font != nil && normal.Font.Size > 0 {
+			size = normal.Font.Size
+		}
+		if digitWidth, err := l.sheetDigitWidth(size); err == nil {
+			metadata.columnMetrics.xlsxDefaultDigitWidth = digitWidth
+		}
+	}
 	sheet := sheetPagination{l: l, book: book, name: name, label: label, filename: filename, metadata: metadata, rows: rows, drawings: drawings}
 	if metadata.earlyBIFF {
 		sheet.centerAcross = sheet.centerAcrossRanges()
@@ -396,9 +409,12 @@ func (l *layout) sheetDigitWidth(size float64) (float64, error) {
 }
 
 type sheetColumnMetrics struct {
-	legacy         legacyxls.ColumnWidths
-	digitWidth     float64
-	defaultPadding float64
+	legacy                legacyxls.ColumnWidths
+	digitWidth            float64
+	defaultPadding        float64
+	xlsxDefaultDigitWidth float64
+	xlsxSavedDefault      bool
+	xlsxSavedColumns      []bool
 }
 
 func (m sheetColumnMetrics) points(book *excelize.File, sheet string, column int) (float64, error) {
@@ -427,6 +443,11 @@ func (m sheetColumnMetrics) points(book *excelize.File, sheet string, column int
 	width, err := book.GetColWidth(sheet, name)
 	if err != nil {
 		return 0, err
+	}
+	if m.xlsxDefaultDigitWidth > 0 && (column >= len(m.xlsxSavedColumns) || !m.xlsxSavedColumns[column]) {
+		// Keep the PDF cell's text inset when converting implicit column
+		// widths with the same replacement face used to draw the text.
+		return max(20, width*m.xlsxDefaultDigitWidth+4), nil
 	}
 	return max(20, width*5.25+4), nil
 }
@@ -575,6 +596,7 @@ type sheetPrintData struct {
 	richCells          map[int]xlsxRichCell
 	rowBreaks          []legacyxls.PageBreak
 	columnBreaks       []legacyxls.PageBreak
+	columnMerges       []cellRange
 	columnMetrics      sheetColumnMetrics
 	charts             []sheetplot.Chart
 	pictures           []legacyxls.Picture
@@ -715,29 +737,60 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 		case "sheetFormatPr":
 			if data.xlsx {
 				for _, attr := range start.Attr {
-					if attr.Name.Local == "defaultRowHeight" {
+					switch attr.Name.Local {
+					case "defaultRowHeight":
 						data.defaultRowHeight, _ = strconv.ParseFloat(attr.Value, 64)
-						break
+					case "baseColWidth", "defaultColWidth":
+						width, _ := strconv.ParseFloat(attr.Value, 64)
+						data.columnMetrics.xlsxSavedDefault = data.columnMetrics.xlsxSavedDefault || width > 0
 					}
 				}
 			}
 		case "col":
 			if data.xlsx {
 				var column struct {
-					First int  `xml:"min,attr"`
-					Last  int  `xml:"max,attr"`
-					Style *int `xml:"style,attr"`
+					First int      `xml:"min,attr"`
+					Last  int      `xml:"max,attr"`
+					Style *int     `xml:"style,attr"`
+					Width *float64 `xml:"width,attr"`
 				}
 				if err := decoder.DecodeElement(&column, &start); err != nil {
 					return data, err
 				}
-				if column.Style != nil && column.First >= 1 && column.Last >= column.First && column.Last <= excelize.MaxColumns {
+				if column.First < 1 || column.Last < column.First || column.Last > excelize.MaxColumns {
+					continue
+				}
+				if column.Width != nil && *column.Width > 0 {
+					if data.columnMetrics.xlsxSavedColumns == nil {
+						data.columnMetrics.xlsxSavedColumns = make([]bool, excelize.MaxColumns+1)
+					}
+					for i := column.First; i <= column.Last; i++ {
+						data.columnMetrics.xlsxSavedColumns[i] = true
+					}
+				}
+				if column.Style != nil {
 					if columnStyles == nil {
 						columnStyles = make([]int, excelize.MaxColumns+1)
 					}
 					for i := column.First; i <= column.Last; i++ {
 						columnStyles[i] = *column.Style
 					}
+				}
+			}
+		case "mergeCell":
+			if data.xlsx {
+				for _, attr := range start.Attr {
+					if attr.Name.Local != "ref" {
+						continue
+					}
+					merged, err := readRange(attr.Value)
+					if err != nil {
+						return data, err
+					}
+					if merged.left < merged.right {
+						data.columnMerges = append(data.columnMerges, merged)
+					}
+					break
 				}
 			}
 		case "row":

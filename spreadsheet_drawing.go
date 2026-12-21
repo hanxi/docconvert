@@ -160,6 +160,12 @@ func readSheetDrawings(ctx context.Context, files map[string]*zip.File, book *ex
 		}
 		if metadata.chartSheet {
 			chart.Width, chart.Height = float64(anchor.Extent.Width)/emuPerPoint, float64(anchor.Extent.Height)/emuPerPoint
+			if anchor.XMLName.Local == "absoluteAnchor" && anchor.Position.X >= 0 && anchor.Position.Y >= 0 {
+				metadata.chartPage.Position = &slidegeom.Point{
+					X: float64(anchor.Position.X) / emuPerPoint,
+					Y: float64(anchor.Position.Y) / emuPerPoint,
+				}
+			}
 		} else {
 			position, err := anchor.worksheetAnchor(book, sheet, metadata)
 			if err != nil {
