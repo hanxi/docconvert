@@ -22,7 +22,7 @@ Office 转换的 `layout_changed` 提示适合用于安排版式复核。电子�
 
 | 样本 | 已确认的结果与接下来要核对的内容 |
 | --- | --- |
-| [`SampleDoc.docx`](../testdata/office/SampleDoc.docx) | 与 LibreOffice 26.8.3.1 参考均为两页，文字完整。第 2 页首行比参考低约 29 pt，16 pt 弯引号的字宽为 16 pt，参考约为 5.1 pt。 |
+| [`SampleDoc.docx`](../testdata/office/SampleDoc.docx) | 与 LibreOffice 26.8.3.1 参考均为两页，文字完整。修复后，第 2 页首行上移约 25 pt，仍比参考低约 4 pt。16 pt 弯引号的字宽从 16 pt 缩至 5.07 pt，与参考一致。替代字体造成的版式差异仍需视觉验收。 |
 | [`Word6_sections2.doc`](../testdata/legacy/Word6_sections2.doc) | 旧发布版和候选均为两页，标题横线已恢复。第 1 页仍有折行、段距和缩进差异。页脚路径取值也不同，统计正文差异时应单独记录。 |
 | [`newsslid.doc`](../testdata/legacy/newsslid.doc) | Go 和 WASM 为 13 页，与源文件保存的分页缓存及逐页标题一致。LibreOffice 26.8.3.1 为 17 页，副标题换行和页脚有差异。原版 Word 打印结果待对照。 |
 | [`SimpleScatterChart.xls`](../testdata/legacy/SimpleScatterChart.xls) | Go 和 WASM 为两页，第一页是嵌入图表，第二页是独立图表。LibreOffice 26.8.3.1 在基础字体配置下为三页，加入 Carlito 和 Caladea 后为两页。系列标记已修复，仍需核对图表右缘、外框和图例位置。 |
