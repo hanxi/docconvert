@@ -33,7 +33,6 @@ require (
 	github.com/andybalholm/brotli v1.3.0 // indirect
 	github.com/benoitkugler/textlayout v0.3.2
 	github.com/benoitkugler/textprocessing v0.0.6 // indirect
-	github.com/bobyeoh/docx2pdf-go v0.3.0
 	github.com/clipperhouse/uax29/v2 v2.7.0 // indirect
 	github.com/dkrisman/gobig2 v0.0.0-20260513123937-51e39052fde6 // indirect
 	github.com/emmansun/gmsm v0.45.3 // indirect
@@ -41,6 +40,7 @@ require (
 	github.com/goccy/go-json v0.12.0 // indirect
 	github.com/golang/freetype v0.0.0-20170609003504-e2365dfdc4a0 // indirect
 	github.com/h2non/filetype v1.1.3 // indirect
+	github.com/hanxi/docx2pdf-go v0.0.0-20261221065929-173243c414a4
 	github.com/hhrutter/tiff v1.0.8 // indirect
 	github.com/klauspost/compress v1.20.4 // indirect
 	github.com/kovidgoyal/go-parallel v1.1.1 // indirect

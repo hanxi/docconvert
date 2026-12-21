@@ -4,7 +4,7 @@
 
 ## Native Go and WASM parity
 
-Run `go test ./...` from the docconvert repository root to test local fixtures and conversion logic. From the CUPS Web root with the `docconvert/` submodule initialized, use Go 1.26.1 and Node.js 22 to run the following target.
+Run `go test ./...` from the docconvert repository root to test local fixtures and conversion logic. From the CUPS Web root, use Go 1.26.1 and Node.js 22 to run the following target. The workflow uses the module version pinned in CUPS Web's `go.mod`.
 
 ```sh
 make test-docconvert-parity
@@ -16,17 +16,17 @@ This target converts checked-in fixtures through the production worker. It compa
 
 Export a PDF using the original application or an approved reference tool. Record the tool version, system fonts, paper, print scale, and print area. For font-sensitive layout differences, record the font filenames or versions used by the reference environment. Record the source and version of external samples. Keep files without redistribution permission local.
 
-Name each reference by appending `.pdf` to the full input filename. For example, use `Word6_sections2.doc.pdf` for `Word6_sections2.doc`. Generate browser assets from the CUPS Web root, then run the comparison from the submodule.
+Name each reference by appending `.pdf` to the full input filename. For example, use `Word6_sections2.doc.pdf` for `Word6_sections2.doc`. Run these commands from the CUPS Web root.
 
 ```sh
 make docconvert-wasm
-cd docconvert
-go run ./cmd/check-parity \
-  -worker ../frontend/public/docconvert-worker.js \
-  -assets ../frontend/public/docconvert \
+fixtures="$(go list -f '{{.Dir}}' github.com/hanxi/docconvert)/testdata"
+go run github.com/hanxi/docconvert/cmd/check-parity \
+  -worker frontend/public/docconvert-worker.js \
+  -assets frontend/public/docconvert \
   -reference-dir /path/to/references \
   -render-dir /path/to/review \
-  testdata/legacy/Word6_sections2.doc
+  "$fixtures/legacy/Word6_sections2.doc"
 ```
 
 - `-reference-dir` reports differences in page count, dimensions, normalized text order, and rendering. It counts missing and extra non-whitespace characters across the whole document to help identify text that moved during repagination. Independent reference page boxes allow 0.01 pt of rounding.

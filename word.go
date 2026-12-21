@@ -13,7 +13,7 @@ import (
 	"io"
 	"strings"
 
-	docx "github.com/bobyeoh/docx2pdf-go"
+	docx "github.com/hanxi/docx2pdf-go"
 	"github.com/go-fonts/dejavu/dejavusansbold"
 	"github.com/go-fonts/dejavu/dejavusansoblique"
 	"golang.org/x/image/font/sfnt"

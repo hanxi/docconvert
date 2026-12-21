@@ -4,7 +4,7 @@
 
 ## 原生 Go 和 WASM 一致性
 
-在 `docconvert` 仓库根目录运行 `go test ./...`，验证本地样本和转换逻辑。在初始化了 `docconvert/` 子模块的 CUPS Web 根目录，使用 Go 1.26.1 和 Node.js 22 运行以下命令。
+在 `docconvert` 仓库根目录运行 `go test ./...`，验证本地样本和转换逻辑。在 CUPS Web 根目录使用 Go 1.26.1 和 Node.js 22 运行以下命令。工作流使用 CUPS Web 的 `go.mod` 固定转换库版本。
 
 ```sh
 make test-docconvert-parity
@@ -16,17 +16,17 @@ make test-docconvert-parity
 
 使用原程序或已确认的参考工具导出 PDF。记录工具版本、系统字体、纸张、打印比例和打印范围。涉及字体的版式差异时，保留参考环境中的字体文件名或版本。外部样本保留来源及版本，没有再分发许可的文件只在本地使用。
 
-参考文件名使用源文件全名加 `.pdf`。例如，`Word6_sections2.doc` 对应 `Word6_sections2.doc.pdf`。以下命令先在 CUPS Web 根目录生成资源，再到子模块中运行对照。
+参考文件名使用源文件全名加 `.pdf`。例如，`Word6_sections2.doc` 对应 `Word6_sections2.doc.pdf`。以下命令在 CUPS Web 根目录运行。
 
 ```sh
 make docconvert-wasm
-cd docconvert
-go run ./cmd/check-parity \
-  -worker ../frontend/public/docconvert-worker.js \
-  -assets ../frontend/public/docconvert \
+fixtures="$(go list -f '{{.Dir}}' github.com/hanxi/docconvert)/testdata"
+go run github.com/hanxi/docconvert/cmd/check-parity \
+  -worker frontend/public/docconvert-worker.js \
+  -assets frontend/public/docconvert \
   -reference-dir /path/to/references \
   -render-dir /path/to/review \
-  testdata/legacy/Word6_sections2.doc
+  "$fixtures/legacy/Word6_sections2.doc"
 ```
 
 - `-reference-dir` 报告页数、页框、规范化文字顺序和渲染差异，并按整份文档统计新增和缺失的非空白字符，便于识别重新分页时的文字移动。独立参考页框允许 0.01 pt 的舍入差。
