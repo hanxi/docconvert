@@ -12,6 +12,8 @@ docconvert 是用于 Go 服务端和浏览器 WebAssembly 的文档转换库，�
 
 需要 Go 1.26.1 或更新版本。Go 项目可通过 `go get github.com/hanxi/docconvert` 添加依赖，并导入 `github.com/hanxi/docconvert`。
 
+使用 `ScanPNGsToPDF` 将多张扫描 PNG 按顺序无损嵌入 PDF。每页按其像素尺寸和扫描 DPI 计算纸张大小。单页仍可调用 `ScanPNGToPDF`。
+
 ```sh
 go test ./...
 GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm

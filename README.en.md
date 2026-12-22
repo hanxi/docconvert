@@ -12,6 +12,8 @@ See [format compatibility and known limitations](docs/en/format-compatibility.md
 
 Go 1.26.1 or later is required. To use the library, run `go get github.com/hanxi/docconvert` and import `github.com/hanxi/docconvert`.
 
+Use `ScanPNGsToPDF` to embed scanned PNGs losslessly in order. Each page uses its own pixel dimensions and the scan DPI to determine its physical size. `ScanPNGToPDF` remains available for a single page.
+
 ```sh
 go test ./...
 GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm
