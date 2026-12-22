@@ -14,22 +14,24 @@ import (
 	"path"
 	"strings"
 
-	"github.com/go-fonts/dejavu/dejavusansbold"
-	"github.com/go-fonts/dejavu/dejavusansoblique"
 	"github.com/hanxi/docconvert/internal/officeart"
 	docx "github.com/hanxi/docx2pdf-go"
 	"golang.org/x/image/font/sfnt"
 )
 
 func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, warnings map[OfficeWarning]bool) error {
-	font, fallbackFont := c.font, c.fontFallback
+	font := c.font
+	fallbackFont, boldFont, italicFont := wordFaces()
 	face, err := sfnt.Parse(font)
 	if err != nil {
 		return fmt.Errorf("load application font: %w", err)
 	}
-	fallbackFace, err := sfnt.Parse(fallbackFont)
-	if err != nil {
-		return fmt.Errorf("load application fallback font: %w", err)
+	fallbackFace := face
+	if fallbackFont != nil {
+		fallbackFace, err = sfnt.Parse(fallbackFont)
+		if err != nil {
+			return fmt.Errorf("load application fallback font: %w", err)
+		}
 	}
 	vectors := make(map[string][]byte)
 	vectorBudget := 128 << 20
@@ -61,17 +63,23 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 		return err
 	}
 	defer closeFont()
-	fallbackName, closeFallback, err := openWordFont(fallbackFont, c.fontFallbackPath)
+	openStyle := func(data []byte, path string) (string, func(), error) {
+		if data == nil {
+			return name, func() {}, nil
+		}
+		return openWordFont(data, path)
+	}
+	fallbackName, closeFallback, err := openStyle(fallbackFont, c.fontFallbackPath)
 	if err != nil {
 		return fmt.Errorf("open DOCX fallback font: %w", err)
 	}
 	defer closeFallback()
-	boldName, closeBold, err := openWordFont(dejavusansbold.TTF, wordBoldFontPath)
+	boldName, closeBold, err := openStyle(boldFont, wordBoldFontPath)
 	if err != nil {
 		return fmt.Errorf("open DOCX bold font: %w", err)
 	}
 	defer closeBold()
-	italicName, closeItalic, err := openWordFont(dejavusansoblique.TTF, wordItalicFontPath)
+	italicName, closeItalic, err := openStyle(italicFont, wordItalicFontPath)
 	if err != nil {
 		return fmt.Errorf("open DOCX italic font: %w", err)
 	}

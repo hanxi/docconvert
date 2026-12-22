@@ -14,6 +14,8 @@ Go 1.26.1 or later is required. To use the library, run `go get github.com/hanxi
 
 Use `ScanPNGsToPDF` to embed scanned PNGs losslessly in order. Each page uses its own pixel dimensions and the scan DPI to determine its physical size. `ScanPNGToPDF` remains available for a single page.
 
+Pass `-tags minimal_fonts` to both native and WASM builds to omit the optional Office and OFD font sets. Supply a regular TrueType face with the needed characters and use `WithDOCXFonts` for named DOCX faces. The worker checks `cupsWebMinimalFonts` and mounts only the regular fallback. The default build retains the original font-specific layout and style regressions.
+
 ```sh
 go test ./...
 GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm

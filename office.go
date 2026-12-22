@@ -10,7 +10,6 @@ import (
 	"strings"
 	"sync"
 
-	"github.com/go-fonts/dejavu/dejavusans"
 	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/signintech/gopdf"
 )
@@ -44,7 +43,6 @@ const (
 type OfficeConverter struct {
 	font             []byte
 	fontPath         string
-	fontFallback     []byte
 	fontFallbackPath string
 	loadFont         func() (*gopdf.FontContainer, error)
 	docxFonts        DOCXFontResolver
@@ -53,9 +51,8 @@ type OfficeConverter struct {
 
 func NewOfficeConverter(font []byte, fontPath string) *OfficeConverter {
 	return &OfficeConverter{
-		font:         font,
-		fontPath:     fontPath,
-		fontFallback: dejavusans.TTF,
+		font:     font,
+		fontPath: fontPath,
 		loadFont: sync.OnceValues(func() (*gopdf.FontContainer, error) {
 			container := new(gopdf.FontContainer)
 			if err := container.AddTTFFontData("workbench", font); err != nil {

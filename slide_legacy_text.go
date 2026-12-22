@@ -35,7 +35,10 @@ func (l *layout) drawLegacySlideElement(box legacyppt.Element, background *legac
 	if err != nil {
 		return err
 	}
-	if needed > box.Height+.01 && box.TextBox != nil && box.TextBox.FitPlaceholder && !box.TextBox.Grow {
+	// With only the general fallback, even fixed boxes can wrap earlier.
+	// Reuse the placeholder fitting limits before rejecting the slide.
+	if needed > box.Height+.01 && box.TextBox != nil && !box.TextBox.Grow &&
+		(box.TextBox.FitPlaceholder || minimalFonts && !box.TextBox.AllowOverflow) {
 		lines, needed, err = l.fitLegacySlidePlaceholder(box, scale, lines, needed)
 		if err != nil {
 			return err

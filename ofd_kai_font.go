@@ -1,3 +1,5 @@
+//go:build !minimal_fonts
+
 package docconvert
 
 import (
