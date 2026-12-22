@@ -4,7 +4,7 @@
 
 docconvert is a document conversion library for native Go and browser WebAssembly, used by [CUPS Web](https://github.com/hanxi/cups-web). It converts DOC, DOCX, XLS, XLSX, PPT, PPTX, OFD, text, and images to PDF. It also provides PDF repair, scaling, imposition, and watermarking.
 
-Print regression covers 46 legacy and 36 modern Office fixtures, including Chinese in all six formats. Checks cover body text, numbering, pictures, wide worksheets, charts, slide masters and SmartArt. The [per-file print report](docs/en/office-audit.md) records reference differences and the scope of testing.
+Print regression covers 46 legacy and 36 modern Office fixtures, including Chinese in all six formats. Checks cover body text, numbering, pictures, Word table widths, wide worksheets, charts, slide masters and SmartArt. The [per-file print report](docs/en/office-audit.md) records reference differences and the scope of testing.
 
 See [format compatibility and known limitations](docs/en/format-compatibility.md) and [conversion regression and reference PDFs](docs/en/conversion-regression.md).
 

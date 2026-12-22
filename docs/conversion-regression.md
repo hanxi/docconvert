@@ -16,6 +16,20 @@ make test-docconvert-parity
 
 在 CUPS Web 中执行 `make all` 后，运行 `make test-office-print`。测试将每份样本交给转换接口和定时打印任务，逐页比较接口返回的 PDF 和本地模拟 IPP 打印机收到的 PDF。无需连接实体打印机。
 
+## DOCX 表格与截图回归
+
+`sample_zh.docx` 的表格没有指定总宽度和布局方式。第一列宽 3000 twips，换算为 150 磅。测试直接测量 PDF 中“项目”和“说明”的起点间距。按单元格文字长短重新分配列宽时，这个距离曾缩小到 64.07 磅。
+
+另在 [docx2pdf-go](https://github.com/hanxi/docx2pdf-go) 仓库运行以下命令。需要 Poppler 的 `pdfinfo`、`pdftotext` 和 `pdftoppm`。测试使用仓库中的固定字体，检查页数、内容和每页的截图。
+
+```sh
+GOLDEN=1 go test -count=1 -run '^TestGoldenSnapshots$' ./internal/verify
+```
+
+这组 142 个合成用例、194 页截图单独统计。跨页表格同时覆盖指定边框和省略边框的文档。
+
+`132_table_header_at_top_of_page` 未指定字体。使用截图测试的 Liberation Sans 时，首行左侧文字折成 4 行，全表共 8 页。使用 CUPS Web 默认的 Noto Sans SC 时，首行左侧文字折成 5 行，原生 Go 和浏览器均输出 9 页。两种字体下的列宽都是 125 磅，每页从表头开始，80 行共 160 个单元格的正文均完整。
+
 ## 与独立参考 PDF 对照
 
 使用原程序或已确认的参考工具导出 PDF。记录工具版本、系统字体、纸张、打印比例和打印范围。涉及字体的版式差异时，保留参考环境中的字体文件名或版本。外部样本保留来源及版本，没有再分发许可的文件只在本地使用。

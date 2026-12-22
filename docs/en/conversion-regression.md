@@ -16,6 +16,20 @@ The [per-file print report](office-audit.md) lists page counts, text statistics 
 
 After a CUPS Web build with `make all`, run `make test-office-print` there. The conversion API and a scheduled print job use the same input. The test compares rendered PDF pages from the API and a local IPP test server. No physical printer is required.
 
+## DOCX tables and snapshots
+
+The table in `sample_zh.docx` omits the table width and layout mode. Its first column measures 3000 twips, or 150 pt. The test measures the distance between the starting positions of the two headers, 项目 and 说明, in the PDF. Redistributing the widths by text length previously reduced this distance to 64.07 pt.
+
+Run the following command in [docx2pdf-go](https://github.com/hanxi/docx2pdf-go) with Poppler's `pdfinfo`, `pdftotext` and `pdftoppm` installed. The tests use the bundled test fonts to check pagination, text and the rendered image of every page.
+
+```sh
+GOLDEN=1 go test -count=1 -run '^TestGoldenSnapshots$' ./internal/verify
+```
+
+The 142 synthetic cases and 194 snapshots are counted separately from the Office corpus. Multi-page tables cover both explicit and omitted borders.
+
+The `132_table_header_at_top_of_page` fixture leaves the font unspecified. With Liberation Sans in the snapshot suite, the first body cell wraps to four lines and the table spans eight pages. With the default Noto Sans SC in CUPS Web, the same cell wraps to five lines and both native Go and the browser produce nine pages. In both cases the two columns measure 125 pt each, every page starts with the header and all 160 body cells across 80 rows retain their full text.
+
 ## Comparing with independent reference PDFs
 
 Export a PDF using the original application or an approved reference tool. Record the tool version, system fonts, paper, print scale, and print area. For font-sensitive layout differences, record the font filenames or versions used by the reference environment. Record the source and version of external samples. Keep files without redistribution permission local.

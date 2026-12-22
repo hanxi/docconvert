@@ -4,7 +4,7 @@
 
 docconvert 是用于 Go 服务端和浏览器 WebAssembly 的文档转换库，由 [CUPS Web](https://github.com/hanxi/cups-web) 使用。它将 DOC、DOCX、XLS、XLSX、PPT、PPTX、OFD、文本和图像转换为 PDF，并提供 PDF 修复、缩放、拼版和水印功能。
 
-打印回归包含 46 份旧版和 36 份现代 Office 样本。六种格式均含中文，核对正文和编号、图文混排、宽表分页、图表、幻灯片母版及 SmartArt。查看[逐份打印记录](docs/office-audit.md)了解参考差异和验证范围。
+打印回归包含 46 份旧版和 36 份现代 Office 样本。六种格式均含中文，核对正文和编号、图文混排、Word 表格列宽、宽表分页、图表、幻灯片母版及 SmartArt。查看[逐份打印记录](docs/office-audit.md)了解参考差异和验证范围。
 
 参见[格式兼容性与已知限制](docs/format-compatibility.md)和[转换回归与参考 PDF](docs/conversion-regression.md)。
 

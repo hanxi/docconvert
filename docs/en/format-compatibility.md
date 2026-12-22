@@ -10,7 +10,7 @@ Native Go and browser WASM share the conversion implementation. Regression tests
 
 | Format | Current limits and cases needing review |
 | --- | --- |
-| DOCX | Fixtures cover mixed-script fonts, paragraph spacing, three-part footers, header pictures, numbering, table footnotes and mixed image formats. Preview floating object wrapping, complex sections and pagination with substituted fonts. |
+| DOCX | Fixtures cover mixed-script fonts, paragraph spacing, three-part footers, header pictures, numbering, table column widths, table footnotes and mixed image formats. Preview floating object wrapping, complex sections and pagination with substituted fonts. |
 | DOC (Word 6, 95, 97 and later) | Font substitution can change wrapping and paragraph spacing. Mixed encodings, Word 6/95 lists, notes containing tables or images, floating content in columns, and linked or overflowing text boxes need more fixtures. |
 | Flat DOC (Word 1.x/2.0 for Windows) | Body text, basic sections, text headers and footers, and pagination are covered. Original font appearance, character colors, complex borders, tables, pictures, and notes need further work. Word 1.x and fast-save text ordering are covered mainly by synthetic records. |
 | XLS / XLSX | Print areas, repeating row and column titles, and merged cells or drawings that cross page boundaries need combined coverage. Printed comments, chart-sheet headers and footers, some controls, 3D charts, and dual-axis charts have coverage gaps. Early BIFF2–4 layouts still need comparison with the original applications' print output. |

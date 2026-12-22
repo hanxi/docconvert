@@ -13,6 +13,7 @@ import (
 
 	pdf "github.com/F31/go-pdf"
 	"github.com/F31/go-pdf/displaylist"
+	pdftext "github.com/F31/go-pdf/text"
 )
 
 func TestOfficeCorpusConvertsSearchableOrVisiblePDF(t *testing.T) {
@@ -208,6 +209,16 @@ func TestOfficeCorpusConvertsSearchableOrVisiblePDF(t *testing.T) {
 					checkWordPicturePage(t, page, pageNumber+1, text.Text)
 				case "SimpleHeadThreeColFoot.docx":
 					checkWordFooterTabs(t, page)
+				case "sample_zh.docx":
+					// The first grid column is 3000 twips. Redistributing
+					// widths by text length reduced the gap to about 64 pt.
+					left := text.Search("项目", pdftext.SearchOptions{})
+					right := text.Search("说明", pdftext.SearchOptions{})
+					if len(left) != 1 || len(right) != 1 {
+						t.Errorf("expected one pair of table headers, got %d and %d", len(left), len(right))
+					} else if width := right[0].Bounds.X0 - left[0].Bounds.X0; math.Abs(width-150) > .1 {
+						t.Errorf("first table column is %.2f pt, want 150 pt", width)
+					}
 				case "newsslid.doc":
 					// Compare the slide starts with the saved Word 2 pagination.
 					titles := [...]string{"Introduction to NEWS", "Outline", "References", "What is NEWS?",

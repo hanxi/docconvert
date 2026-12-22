@@ -109,7 +109,7 @@
 | [`ComplexNumberedLists.docx`](../testdata/office/ComplexNumberedLists.docx) | 1 / 1 / 1 | 223 / 223 | 0 / 0 | 多级编号和列表次序 |
 | [`headerFooter.docx`](../testdata/office/headerFooter.docx) | 1 / 1 / 1 | 44 / 44 | 0 / 0 | 正文、页眉与页脚 |
 | [`NumberingWOverrides.docx`](../testdata/office/NumberingWOverrides.docx) | 1 / 1 / 1 | 36 / 36 | 0 / 0 | 编号覆盖、延续和重启，字符频次与参考一致 |
-| [`sample_zh.docx`](../testdata/office/sample_zh.docx) | 1 / — / — | 355 / — | — | 中文粗体标题、中英混排和多倍行距。补齐包元数据后的参考与输出文字逐字一致 |
+| [`sample_zh.docx`](../testdata/office/sample_zh.docx) | 1 / — / — | 355 / — | — | 中文粗体标题、中英混排和多倍行距。两列表头起点相距 150 磅，符合原稿的 3000 twips。补齐包元数据后的参考与输出文字逐字一致 |
 | [`SampleDoc.docx`](../testdata/office/SampleDoc.docx) | 2 / 2 / 2 | 105 / 105 | 0 / 0 | 两页正文和分页 |
 | [`SimpleHeadThreeColFoot.docx`](../testdata/office/SimpleHeadThreeColFoot.docx) | 2 / 2 / 2 | 295 / 295 | 0 / 0 | 页脚中栏居中于 306 磅，首页正文末行与参考相差约 1 磅 |
 | [`stress009.docx`](../testdata/office/stress009.docx) | 2 / 2 / 3 | 1685 / 1685 | 15 / 15 | 中文粗体、自动段距和列表间距。每页两条浅灰色标题底纹，页码为 1 和 2。7 版两页的缓存页码均为 1 |

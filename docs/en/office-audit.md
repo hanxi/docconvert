@@ -109,7 +109,7 @@ Three originals could not be exported directly. For `backgrounds.ppt` and `pictu
 | [`ComplexNumberedLists.docx`](../../testdata/office/ComplexNumberedLists.docx) | 1 / 1 / 1 | 223 / 223 | 0 / 0 | Multilevel numbering and list order |
 | [`headerFooter.docx`](../../testdata/office/headerFooter.docx) | 1 / 1 / 1 | 44 / 44 | 0 / 0 | Body, header and footer |
 | [`NumberingWOverrides.docx`](../../testdata/office/NumberingWOverrides.docx) | 1 / 1 / 1 | 36 / 36 | 0 / 0 | Numbering overrides, continuation and restart. Character frequencies match |
-| [`sample_zh.docx`](../../testdata/office/sample_zh.docx) | 1 / — / — | 355 / — | — | Bold Chinese title, mixed scripts and line spacing. Text matches the supplemental reference after restoring package metadata |
+| [`sample_zh.docx`](../../testdata/office/sample_zh.docx) | 1 / — / — | 355 / — | — | Bold Chinese title, mixed scripts and line spacing. The table headers start 150 pt apart, matching the source grid of 3000 twips. Text matches the supplemental reference after restoring package metadata |
 | [`SampleDoc.docx`](../../testdata/office/SampleDoc.docx) | 2 / 2 / 2 | 105 / 105 | 0 / 0 | Body text across both pages |
 | [`SimpleHeadThreeColFoot.docx`](../../testdata/office/SimpleHeadThreeColFoot.docx) | 2 / 2 / 2 | 295 / 295 | 0 / 0 | Middle footer centered at 306 pt. Last body line on p. 1 within about 1 pt of references |
 | [`stress009.docx`](../../testdata/office/stress009.docx) | 2 / 2 / 3 | 1685 / 1685 | 15 / 15 | Bold Chinese text, automatic paragraph and list spacing, two light gray heading backgrounds per page and page numbers 1 and 2. Version 7 repeats page number 1 |
