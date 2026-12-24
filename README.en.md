@@ -25,7 +25,7 @@ For browsers, use `wasm_exec.js` from the `lib/wasm/` directory of the Go toolch
 
 ### Command line tool
 
-`cmd/docconvert` is the command line tool published with each release. It reuses the same conversion API to turn DOC, DOCX, XLS, XLSX, PPT, PPTX, OFD, text, and images into PDF, and provides PDF tools for watermarks, scaling, repair, and manual duplex page order. It embeds Noto Sans SC as the Chinese fallback font and needs no setup.
+`cmd/docconvert` is the command line tool published with each release. It reuses the same conversion API to turn DOC, DOCX, XLS, XLSX, PPT, PPTX, OFD, text, and images into PDF, and provides PDF tools for watermarks, scaling, repair, and manual duplex page order. It embeds no font: conversion uses a Chinese font installed on the system, or the font given with `-font`.
 
 ```sh
 docconvert convert report.docx -o output/
@@ -36,4 +36,4 @@ Download executables for Linux, macOS, and Windows from [Releases](https://githu
 
 ## License
 
-This project uses the [MIT license](LICENSE). Third-party assets ship with their own licenses. [Office and OFD fixtures](testdata/office/SOURCES.md) · [Legacy Office fixtures](testdata/legacy/SOURCES.md) · [Test font license](testdata/fonts/NotoSansSC-OFL.txt) · [Office fallback font sources](assets/docx-fonts/SOURCES.md) · [Command line tool font license](cmd/docconvert/fonts/NotoSansSC-OFL.txt)
+This project uses the [MIT license](LICENSE). Third-party assets ship with their own licenses. [Office and OFD fixtures](testdata/office/SOURCES.md) · [Legacy Office fixtures](testdata/legacy/SOURCES.md) · [Test font license](testdata/fonts/NotoSansSC-OFL.txt) · [Office fallback font sources](assets/docx-fonts/SOURCES.md)

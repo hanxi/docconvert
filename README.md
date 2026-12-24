@@ -25,7 +25,7 @@ GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm
 
 ### 命令行工具
 
-`cmd/docconvert` 是随版本发布的命令行工具，复用同一套转换 API，把 DOC、DOCX、XLS、XLSX、PPT、PPTX、OFD、文本和图片转为 PDF，并提供水印、缩放、修复和手动双面反序等 PDF 工具。它内置 Noto Sans SC 中文回退字体，无需额外配置。
+`cmd/docconvert` 是随版本发布的命令行工具，复用同一套转换 API，把 DOC、DOCX、XLS、XLSX、PPT、PPTX、OFD、文本和图片转为 PDF，并提供水印、缩放、修复和手动双面反序等 PDF 工具。它不内嵌字体，转换时使用系统里的中文字体，也可以用 `-font` 指定。
 
 ```sh
 docconvert convert 报告.docx -o 输出/
@@ -36,4 +36,4 @@ docconvert watermark -text "内部资料" 输入.pdf 输出.pdf
 
 ## 许可
 
-项目使用 [MIT 许可证](LICENSE)。第三方资产的许可证随文件提供。[Office 和 OFD 样 本](testdata/office/SOURCES.md) · [旧版 Office 样本](testdata/legacy/SOURCES.md) · [测试字体许可证](testdata/fonts/NotoSansSC-OFL.txt) · [Office 替代字体来源](assets/docx-fonts/SOURCES.md) · [命令行工具内置字体许可证](cmd/docconvert/fonts/NotoSansSC-OFL.txt)
+项目使用 [MIT 许可证](LICENSE)。第三方资产的许可证随文件提供。[Office 和 OFD 样 本](testdata/office/SOURCES.md) · [旧版 Office 样本](testdata/legacy/SOURCES.md) · [测试字体许可证](testdata/fonts/NotoSansSC-OFL.txt) · [Office 替代字体来源](assets/docx-fonts/SOURCES.md)

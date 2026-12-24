@@ -52,7 +52,7 @@ type job struct {
 func convertCommand(args []string) error {
 	fs := flag.NewFlagSet("convert", flag.ContinueOnError)
 	output := fs.String("o", "", "output PDF file or existing directory")
-	fontPath := fs.String("font", "", "TrueType font for CJK fallback (default: embedded Noto Sans SC)")
+	fontPath := fs.String("font", "", "TrueType font for Chinese fallback (default: the first usable system font)")
 	paper := fs.String("paper", "A4", "paper size for text files: "+paperList)
 	dpi := fs.Int("dpi", 300, "resolution that sets the page size of PNG files")
 	quiet := fs.Bool("q", false, "do not print layout warnings")
@@ -69,10 +69,6 @@ func convertCommand(args []string) error {
 	width, height, err := paperSize(*paper)
 	if err != nil {
 		return fmt.Errorf("%w: %v", errUsage, err)
-	}
-	font, err := fallbackFont(*fontPath)
-	if err != nil {
-		return err
 	}
 	inputs := make([]input, 0, len(paths))
 	for _, path := range paths {
@@ -92,13 +88,32 @@ func convertCommand(args []string) error {
 	ctx, stop := commandContext()
 	defer stop()
 	opts := convertOptions{
-		ctx:       ctx,
-		font:      font,
-		width:     width,
-		height:    height,
-		dpi:       *dpi,
-		quiet:     *quiet,
-		converter: docconvert.NewOfficeConverter(font, ""),
+		ctx:    ctx,
+		width:  width,
+		height: height,
+		dpi:    *dpi,
+		quiet:  *quiet,
+	}
+	// Office and text conversion cannot run without a font. OFD, PNG and
+	// JPEG inputs work without one unless -font asks for a specific font.
+	needsFont := *fontPath != ""
+	for _, job := range jobs {
+		for _, in := range job.inputs {
+			if in.kind == kindOffice || in.kind == kindText {
+				needsFont = true
+			}
+		}
+	}
+	if needsFont {
+		font, source, err := resolveFont(*fontPath)
+		if err != nil {
+			return err
+		}
+		if *fontPath == "" && !*quiet {
+			fmt.Fprintf(os.Stderr, "docconvert: using system font %s\n", source)
+		}
+		opts.font = font
+		opts.converter = docconvert.NewOfficeConverter(font, "")
 	}
 	for _, job := range jobs {
 		if err := runJob(opts, job); err != nil {

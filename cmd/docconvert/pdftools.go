@@ -15,11 +15,13 @@ import (
 type pdfTool struct {
 	input, output string
 	fontPath      string
+	quiet         bool
 }
 
 func parsePDFTool(fs *flag.FlagSet, args []string) (pdfTool, error) {
 	var tool pdfTool
-	fs.StringVar(&tool.fontPath, "font", "", "TrueType font for CJK text (default: embedded Noto Sans SC)")
+	fs.StringVar(&tool.fontPath, "font", "", "TrueType font for Chinese text (default: the first usable system font)")
+	fs.BoolVar(&tool.quiet, "q", false, "do not print which system font is used")
 	if err := parseFlags(fs, args); err != nil {
 		return tool, err
 	}
@@ -34,6 +36,18 @@ func parsePDFTool(fs *flag.FlagSet, args []string) (pdfTool, error) {
 	return tool, nil
 }
 
+// toolFont resolves the font of a tool that needs one.
+func toolFont(tool pdfTool) ([]byte, error) {
+	font, source, err := resolveFont(tool.fontPath)
+	if err != nil {
+		return nil, err
+	}
+	if tool.fontPath == "" && !tool.quiet {
+		fmt.Fprintf(os.Stderr, "docconvert: using system font %s\n", source)
+	}
+	return font, nil
+}
+
 func watermarkCommand(args []string) error {
 	fs := flag.NewFlagSet("watermark", flag.ContinueOnError)
 	text := fs.String("text", "", "watermark text (required)")
@@ -44,7 +58,7 @@ func watermarkCommand(args []string) error {
 	if strings.TrimSpace(*text) == "" {
 		return usageError("watermark requires -text")
 	}
-	font, err := fallbackFont(tool.fontPath)
+	font, err := toolFont(tool)
 	if err != nil {
 		return err
 	}
@@ -78,7 +92,7 @@ func repairCommand(args []string) error {
 	if err != nil {
 		return err
 	}
-	font, err := fallbackFont(tool.fontPath)
+	font, err := toolFont(tool)
 	if err != nil {
 		return err
 	}

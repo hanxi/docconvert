@@ -45,13 +45,14 @@ fi
 
 stage=$(mktemp -d)
 trap 'rm -rf "$stage"' EXIT
-mkdir -p "$stage/$name/fonts"
+mkdir -p "$stage/$name"
 
-CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build -trimpath \
+# minimal_fonts omits the bundled Office and OFD font sets. The command reads
+# a system font or the font given with -font.
+CGO_ENABLED=0 GOOS="$target_os" GOARCH="$target_arch" go build -trimpath -tags minimal_fonts \
   -ldflags "-s -w -X main.version=$version" \
   -o "$stage/$name/$binary" ./cmd/docconvert
 cp LICENSE "$stage/$name/LICENSE"
-cp cmd/docconvert/fonts/NotoSansSC-OFL.txt "$stage/$name/fonts/"
 
 (
   cd "$stage"

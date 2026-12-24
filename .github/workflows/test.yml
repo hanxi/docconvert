@@ -16,9 +16,11 @@ jobs:
       - name: Format
         run: test -z "$(gofmt -l .)"
       - run: go test ./...
+      # The released command is built with minimal_fonts.
+      - run: go test -tags minimal_fonts ./cmd/docconvert
       - run: GOOS=js GOARCH=wasm go build -o "$RUNNER_TEMP/docconvert.wasm" ./cmd/wasm
       - name: Cross-compile the command line tool
         run: |
-          GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/" ./cmd/docconvert
-          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/" ./cmd/docconvert
-          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/" ./cmd/docconvert
+          GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -tags minimal_fonts -o "$RUNNER_TEMP/" ./cmd/docconvert
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -tags minimal_fonts -o "$RUNNER_TEMP/" ./cmd/docconvert
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -tags minimal_fonts -o "$RUNNER_TEMP/" ./cmd/docconvert

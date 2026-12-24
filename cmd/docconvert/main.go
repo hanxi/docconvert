@@ -35,6 +35,9 @@ const usageText = `Usage:
 
 Convertible formats: doc docx xls xlsx ppt pptx ofd txt png jpg jpeg
 
+Office, text and watermark conversion need a TrueType font with Chinese
+glyphs. A system font is used unless -font PATH is given.
+
 Run "docconvert <command> -h" for the flags of a command.
 `
 
