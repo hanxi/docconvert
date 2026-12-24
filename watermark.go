@@ -65,7 +65,9 @@ func writeWatermark(output io.Writer, text string, font []byte) error {
 	}
 
 	pdf.SetTextColor(180, 180, 180)
-	pdf.SetAlpha(0.15, "")
+	// gofpdf writes the blend mode as a name. An empty mode would emit an
+	// invalid empty /BM that later strict pdfcpu passes reject.
+	pdf.SetAlpha(0.15, "Normal")
 
 	pageW, pageH := pdf.GetPageSize()
 	textW := pdf.GetStringWidth(text)
