@@ -13,5 +13,12 @@ jobs:
       - uses: actions/setup-go@v5
         with:
           go-version-file: go.mod
+      - name: Format
+        run: test -z "$(gofmt -l .)"
       - run: go test ./...
       - run: GOOS=js GOARCH=wasm go build -o "$RUNNER_TEMP/docconvert.wasm" ./cmd/wasm
+      - name: Cross-compile the command line tool
+        run: |
+          GOOS=linux GOARCH=arm GOARM=7 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/" ./cmd/docconvert
+          GOOS=darwin GOARCH=arm64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/" ./cmd/docconvert
+          GOOS=windows GOARCH=amd64 CGO_ENABLED=0 go build -o "$RUNNER_TEMP/" ./cmd/docconvert

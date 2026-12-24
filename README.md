@@ -23,6 +23,17 @@ GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm
 
 浏览器需要配套的 `wasm_exec.js`，请从用于构建的 Go 工具链的 `lib/wasm/` 目录获取。`cmd/check-parity` 可对照原生 Go 与实际浏览器 worker 的转换输出。运行时用 `-worker` 指定 worker，`-assets` 指定 WASM、Go 运行时和字体所在目录。
 
+### 命令行工具
+
+`cmd/docconvert` 是随版本发布的命令行工具，复用同一套转换 API，把 DOC、DOCX、XLS、XLSX、PPT、PPTX、OFD、文本和图片转为 PDF，并提供水印、缩放、修复和手动双面反序等 PDF 工具。它内置 Noto Sans SC 中文回退字体，无需额外配置。
+
+```sh
+docconvert convert 报告.docx -o 输出/
+docconvert watermark -text "内部资料" 输入.pdf 输出.pdf
+```
+
+从 [Releases](https://github.com/hanxi/docconvert/releases) 下载 Linux、macOS 和 Windows 的可执行文件，或运行 `go install github.com/hanxi/docconvert/cmd/docconvert@latest`。完整用法见[命令行工具](docs/cli.md)。
+
 ## 许可
 
-项目使用 [MIT 许可证](LICENSE)。第三方资产的许可证随文件提供。[Office 和 OFD 样本](testdata/office/SOURCES.md) · [旧版 Office 样本](testdata/legacy/SOURCES.md) · [测试字体许可证](testdata/fonts/NotoSansSC-OFL.txt) · [Office 替代字体来源](assets/docx-fonts/SOURCES.md)
+项目使用 [MIT 许可证](LICENSE)。第三方资产的许可证随文件提供。[Office 和 OFD 样 本](testdata/office/SOURCES.md) · [旧版 Office 样本](testdata/legacy/SOURCES.md) · [测试字体许可证](testdata/fonts/NotoSansSC-OFL.txt) · [Office 替代字体来源](assets/docx-fonts/SOURCES.md) · [命令行工具内置字体许可证](cmd/docconvert/fonts/NotoSansSC-OFL.txt)

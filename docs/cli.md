@@ -1,0 +1,92 @@
+# 命令行工具
+
+简体中文 · [English](en/cli.md)
+
+`docconvert` 命令行工具直接复用转换库，把文档转为 PDF，并提供常用的 PDF 处理。它内置 Noto Sans SC 作为中文回退字体，无需额外配置。
+
+## 安装
+
+在 [Releases](https://github.com/hanxi/docconvert/releases) 下载对应平台的压缩包，解压后即可使用：
+
+| 文件 | 平台 |
+| --- | --- |
+| `docconvert_<版本>_linux_amd64.tar.gz` | Linux x86-64 |
+| `docconvert_<版本>_linux_arm64.tar.gz` | Linux ARM64 |
+| `docconvert_<版本>_linux_386.tar.gz` | Linux x86 32 位 |
+| `docconvert_<版本>_linux_arm.tar.gz` | Linux ARMv7 |
+| `docconvert_<版本>_darwin_amd64.tar.gz` | macOS Intel |
+| `docconvert_<版本>_darwin_arm64.tar.gz` | macOS Apple Silicon |
+| `docconvert_<版本>_windows_amd64.zip` | Windows x86-64 |
+| `docconvert_<版本>_windows_arm64.zip` | Windows ARM64 |
+
+`SHA256SUMS` 列出每个压缩包的校验值。已安装 Go 1.26.1 或更新版本时也可从源码安装：
+
+```sh
+go install github.com/hanxi/docconvert/cmd/docconvert@latest
+```
+
+## 转换为 PDF
+
+```sh
+docconvert convert 报告.docx                 # 输出到 报告.pdf
+docconvert convert a.docx b.xlsx -o out/     # 每个文件输出到 out/ 目录
+docconvert convert 扫描1.png 扫描2.png -o 扫描.pdf   # 多张 PNG 合成一个多页 PDF
+docconvert convert 说明.txt -paper A5       # 文本按 A5 排版
+```
+
+支持的输入格式：
+
+| 扩展名 | 说明 |
+| --- | --- |
+| doc、docx、xls、xlsx、ppt、pptx | 与库相同的 Office 转换和字体回退 |
+| ofd | 使用内置字体回退 |
+| txt | 按 `-paper` 指定的纸张排版，默认 A4 |
+| png | 按 `-dpi` 计算页面尺寸，默认 300，多张 PNG 合成一个 PDF |
+| jpg、jpeg | 页面尺寸等于图片像素（1 像素 = 1 磅），每张图片单独输出 |
+
+`convert` 参数：
+
+| 参数 | 说明 |
+| --- | --- |
+| `-o` | 输出 PDF 文件或已存在的目录。以路径分隔符结尾时会创建该目录。`-` 写入标准输出 |
+| `-font` | 替换内置中文回退字体的 TrueType 字体 |
+| `-paper` | 文本文件的纸张：A4、A5、A3、A2、A1、Letter、Legal、5inch、6inch、7inch、8inch、10inch |
+| `-dpi` | PNG 图片的分辨率，1 到 2400 |
+| `-q` | 不打印版式变化警告 |
+
+没有 `-o` 时，输出文件与输入文件同目录、同名，扩展名改为 `.pdf`。转换先写临时文件，成功后才改名，失败不会留下不完整的 PDF。输出不会覆盖输入文件；两个输入产生同名输出时命令报错。覆盖已有文件时保留其权限位，新文件遵循 umask；符号链接、设备和命名管道等目标直接写入，不被替换。PNG 不能与其他格式混在一次命令中。
+
+Office 文档出现 `layout_changed` 警告时，命令打印提示并以状态 0 结束，打印前请预览结果。其他警告（如缺少字形或公式结果）会以错误结束。
+
+## PDF 工具
+
+每个工具读取一个 PDF 并写入一个 PDF。输入 `-` 读取标准输入，输出 `-` 写入标准输出。输出与输入是同一个文件时命令报错。
+
+```sh
+docconvert watermark -text "内部资料" 输入.pdf 输出.pdf
+docconvert scale -percent 80 输入.pdf 输出.pdf
+docconvert repair 输入.pdf 输出.pdf
+docconvert reverse-even -paper A4 输入.pdf 输出.pdf
+docconvert watermark -text "内部资料" 输入.pdf - | docconvert scale -percent 80 - 输出.pdf
+```
+
+| 命令 | 说明 |
+| --- | --- |
+| `watermark -text 文本` | 平铺文字水印。`-font` 可替换水印字体 |
+| `scale -percent 10..400` | 缩放页面内容并居中，页面尺寸保持不变 |
+| `repair` | 修复 PDF 并用内置字体补齐缺失的中文字形。`-font` 可替换回退字体 |
+| `reverse-even -paper` | 提取偶数页并逆序，用于手动双面打印。页数为奇数时先补一张空白背面，纸张由 `-paper` 指定 |
+
+## 退出码
+
+| 退出码 | 含义 |
+| --- | --- |
+| 0 | 成功。可能伴随版式变化警告 |
+| 1 | 转换或读写失败，原因输出到标准错误 |
+| 2 | 参数错误。`docconvert <命令> -h` 查看参数 |
+
+## 限制
+
+- Office 文档和 JPEG 输入上限为 64 MiB，与库一致。
+- 命令行工具使用库的完整字体集，可执行文件较大。
+- 内置的 Noto Sans SC 按 [SIL Open Font License 1.1](../cmd/docconvert/fonts/NotoSansSC-OFL.txt) 分发，压缩包中附带许可证。
