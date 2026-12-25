@@ -163,15 +163,22 @@ func checkWordXML(ctx context.Context, file *zip.File, font, fallback *sfnt.Font
 			if warnings[OfficeMissingGlyphs] {
 				continue
 			}
-			for _, r := range value {
+			// 与渲染层 rewriteMissingGlyphs 同一道规则：所有字体都没有字形、
+			// 但兼容等价写法（如 ∼ → ~）可绘制时，预检不能报缺字形。
+			covered := func(r rune) bool {
 				glyph, err := font.GlyphIndex(&scratch, r)
-				if err != nil || glyph == 0 {
-					glyph, err = fallback.GlyphIndex(&scratch, r)
-					if err != nil || glyph == 0 {
-						warnings[OfficeMissingGlyphs] = true
-						break
-					}
+				if err == nil && glyph != 0 {
+					return true
 				}
+				glyph, err = fallback.GlyphIndex(&scratch, r)
+				return err == nil && glyph != 0
+			}
+			for _, r := range value {
+				if _, ok := docx.CompatGlyph(r, covered); covered(r) || ok {
+					continue
+				}
+				warnings[OfficeMissingGlyphs] = true
+				break
 			}
 		}
 	}
