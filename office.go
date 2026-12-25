@@ -7,6 +7,7 @@ import (
 	"fmt"
 	"io"
 	"path"
+	"slices"
 	"strings"
 	"sync"
 
@@ -35,7 +36,46 @@ const (
 	OfficeMissingFormulaResult OfficeWarning = "missing_formula_result"
 	OfficeExternalImages       OfficeWarning = "external_images"
 	OfficeMissingGlyphs        OfficeWarning = "missing_glyphs"
+	// OfficeMissingFonts marks a conversion whose document declared font
+	// families no resolver could supply. The PDF is still usable — the
+	// renderer falls back to its own faces — but line breaks and page
+	// counts can differ from the original, so callers usually offer the
+	// user a way to install the fonts and convert again.
+	OfficeMissingFonts OfficeWarning = "missing_fonts"
 )
+
+// officeReport collects what a conversion could not reproduce faithfully.
+type officeReport struct {
+	warnings map[OfficeWarning]bool
+	// missingFonts lists the document-declared families the DOCX renderer
+	// could not resolve, deduplicated and in first-seen order.
+	missingFonts []string
+}
+
+func newOfficeReport() *officeReport {
+	return &officeReport{warnings: make(map[OfficeWarning]bool)}
+}
+
+func (r *officeReport) addMissingFonts(families []string) {
+	for _, family := range families {
+		if family != "" && !slices.Contains(r.missingFonts, family) {
+			r.missingFonts = append(r.missingFonts, family)
+		}
+	}
+	if len(r.missingFonts) > 0 {
+		r.warnings[OfficeMissingFonts] = true
+	}
+}
+
+func (r *officeReport) result() []OfficeWarning {
+	var result []OfficeWarning
+	for _, warning := range []OfficeWarning{OfficeLayoutChanged, OfficeMissingFormulaResult, OfficeExternalImages, OfficeMissingGlyphs, OfficeMissingFonts} {
+		if r.warnings[warning] {
+			result = append(result, warning)
+		}
+	}
+	return result
+}
 
 // OfficeConverter shares font data across PDF conversions. Keep font immutable.
 // For DOCX, fontPath names the same font when the caller already has a file or
@@ -82,32 +122,43 @@ func (c *OfficeConverter) Convert(ctx context.Context, src io.ReaderAt, size int
 // ConvertNamed also makes the original file name available to printable fields.
 // Only the base name is used. filename is never used to open a file.
 func (c *OfficeConverter) ConvertNamed(ctx context.Context, src io.ReaderAt, size int64, dst io.Writer, format, filename string) ([]OfficeWarning, error) {
+	warnings, _, err := c.ConvertNamedReport(ctx, src, size, dst, format, filename)
+	return warnings, err
+}
+
+// ConvertNamedReport is ConvertNamed plus the font families the document
+// declared and no resolver could supply. Callers that can install fonts — a
+// print server offering a one-click download, say — use the names to tell the
+// user exactly what to add before converting again. The names are empty for
+// formats other than DOCX.
+func (c *OfficeConverter) ConvertNamedReport(ctx context.Context, src io.ReaderAt, size int64, dst io.Writer, format, filename string) ([]OfficeWarning, []string, error) {
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if size <= 0 {
-		return nil, ErrInvalidOfficeDocument
+		return nil, nil, ErrInvalidOfficeDocument
 	}
 	if size > maxOfficeInput {
-		return nil, ErrOfficeTooLarge
+		return nil, nil, ErrOfficeTooLarge
 	}
 
 	format = strings.ToLower(strings.TrimPrefix(format, "."))
 	if format != "docx" && format != "xlsx" && format != "pptx" && format != "xls" && format != "doc" && format != "ppt" {
-		return nil, ErrUnsupportedOffice
+		return nil, nil, ErrUnsupportedOffice
 	}
 	var legacyWorkbook *legacyxls.Workbook
 	if format == "xls" || format == "doc" || format == "ppt" {
 		content, err := io.ReadAll(contextReader{ctx, io.NewSectionReader(src, 0, size)})
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		if format == "doc" || format == "ppt" {
-			return c.convertLegacyDocument(ctx, content, dst, format, filename)
+			warnings, err := c.convertLegacyDocument(ctx, content, dst, format, filename)
+			return warnings, nil, err
 		}
 		legacyWorkbook, err = legacyxls.Convert(ctx, content)
 		if err != nil {
-			return nil, err
+			return nil, nil, err
 		}
 		size = int64(legacyWorkbook.Cells.Len())
 		src = bytes.NewReader(legacyWorkbook.Cells.Bytes())
@@ -115,35 +166,29 @@ func (c *OfficeConverter) ConvertNamed(ctx context.Context, src io.ReaderAt, siz
 	}
 	files, err := checkedArchive(src, size)
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	warnings := make(map[OfficeWarning]bool)
+	report := newOfficeReport()
 	switch format {
 	case "docx":
 		if files["word/document.xml"] == nil {
-			return nil, ErrInvalidOfficeDocument
+			return nil, nil, ErrInvalidOfficeDocument
 		}
-		err = c.renderDOCX(ctx, src, size, files, dst, warnings)
+		err = c.renderDOCX(ctx, src, size, files, dst, report)
 	case "xlsx":
 		filename = path.Base(strings.ReplaceAll(filename, "\\", "/"))
 		if filename == "." || filename == "/" || filename == ".." {
 			filename = ""
 		}
-		err = c.renderXLSX(ctx, src, size, files, "", filename, dst, warnings, legacyWorkbook)
+		err = c.renderXLSX(ctx, src, size, files, "", filename, dst, report.warnings, legacyWorkbook)
 	case "pptx":
-		err = c.renderPPTX(ctx, src, size, files, dst, warnings)
+		err = c.renderPPTX(ctx, src, size, files, dst, report.warnings)
 	}
 	if err != nil {
-		return nil, err
+		return nil, nil, err
 	}
 	if err := ctx.Err(); err != nil {
-		return nil, err
+		return nil, nil, err
 	}
-	var result []OfficeWarning
-	for _, warning := range []OfficeWarning{OfficeLayoutChanged, OfficeMissingFormulaResult, OfficeExternalImages, OfficeMissingGlyphs} {
-		if warnings[warning] {
-			result = append(result, warning)
-		}
-	}
-	return result, nil
+	return report.result(), report.missingFonts, nil
 }

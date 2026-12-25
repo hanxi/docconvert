@@ -18,7 +18,10 @@ import (
 // style. Callers may return nil to allow the bundled or general fallback.
 type DOCXFontResolver func(family, style string) []byte
 
-const MaxDOCXFontBytes = 24 << 20
+// MaxDOCXFontBytes bounds one font file and the total bytes a single
+// conversion may pull from a resolver. Full CJK faces routinely exceed 24 MB
+// (霞鹜文楷 is ~26 MB), so the budget is set well above that.
+const MaxDOCXFontBytes = 48 << 20
 
 func DOCXFontStyle(subfamily string) string {
 	name := strings.ToLower(subfamily)

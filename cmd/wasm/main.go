@@ -181,18 +181,32 @@ func convertOffice(resolve docconvert.DOCXFontResolver, args []js.Value) any {
 	if len(args) == 4 {
 		filename = args[3].String()
 	}
-	warnings, err := converter.ConvertNamed(context.Background(), bytes.NewReader(source), int64(size), &output, args[1].String(), filename)
+	warnings, missingFonts, err := converter.ConvertNamedReport(context.Background(), bytes.NewReader(source), int64(size), &output, args[1].String(), filename)
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
 	result := documentResult(output.Bytes(), 0)
 	for _, warning := range warnings {
+		if warning == docconvert.OfficeMissingFonts {
+			// The PDF is usable with substitute faces; the caller decides
+			// whether to offer the user a font download and a re-run.
+			result["missingFonts"] = toJSArray(missingFonts)
+			continue
+		}
 		if warning != docconvert.OfficeLayoutChanged {
 			return map[string]any{"error": "office conversion requires review: " + string(warning)}
 		}
 		result["layoutChanged"] = true
 	}
 	return result
+}
+
+func toJSArray(values []string) js.Value {
+	array := js.Global().Get("Array").New(len(values))
+	for i, value := range values {
+		array.SetIndex(i, value)
+	}
+	return array
 }
 
 func preparePDF(_ js.Value, args []js.Value) any {

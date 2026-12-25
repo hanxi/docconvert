@@ -178,7 +178,9 @@ func (c *OfficeConverter) composeSourcePDF(ctx context.Context, input Compositio
 			return nil, false, err
 		}
 		for _, warning := range warnings {
-			if warning != OfficeLayoutChanged {
+			// Missing fonts change the layout but still produce a usable
+			// PDF; the caller gets the flag and can offer a font install.
+			if warning != OfficeLayoutChanged && warning != OfficeMissingFonts {
 				return nil, false, fmt.Errorf("Office conversion requires review: %s", warning)
 			}
 		}

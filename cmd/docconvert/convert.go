@@ -253,11 +253,18 @@ func runJob(opts convertOptions, job job) error {
 
 func convertOffice(opts convertOptions, in input, output string) error {
 	return convertFile(in.path, output, func(src *os.File, size int64, dst io.Writer) error {
-		warnings, err := opts.converter.ConvertNamed(opts.ctx, src, size, dst, in.format, filepath.Base(in.path))
+		warnings, missingFonts, err := opts.converter.ConvertNamedReport(opts.ctx, src, size, dst, in.format, filepath.Base(in.path))
 		if err != nil {
 			return err
 		}
 		for _, warning := range warnings {
+			if warning == docconvert.OfficeMissingFonts {
+				if !opts.quiet {
+					fmt.Fprintf(os.Stderr, "docconvert: %s: document fonts not installed (%s); the PDF uses substitute faces\n",
+						in.path, strings.Join(missingFonts, ", "))
+				}
+				continue
+			}
 			if warning == docconvert.OfficeLayoutChanged {
 				if !opts.quiet {
 					fmt.Fprintf(os.Stderr, "docconvert: %s: layout changed, review the PDF before printing\n", in.path)

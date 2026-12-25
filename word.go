@@ -19,7 +19,7 @@ import (
 	"golang.org/x/image/font/sfnt"
 )
 
-func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, warnings map[OfficeWarning]bool) error {
+func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size int64, files map[string]*zip.File, dst io.Writer, report *officeReport) error {
 	font := c.font
 	fallbackFont, boldFont, italicFont := wordFaces()
 	face, err := sfnt.Parse(font)
@@ -38,7 +38,7 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 	for name, file := range files {
 		switch {
 		case strings.HasPrefix(name, "word/media/"):
-			vector, err := wordImage(ctx, file, font, warnings)
+			vector, err := wordImage(ctx, file, font, report.warnings)
 			if err != nil {
 				return err
 			}
@@ -53,7 +53,7 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 			(strings.HasPrefix(name, "word/") && strings.HasSuffix(name, ".xml") &&
 				(strings.HasPrefix(name, "word/header") || strings.HasPrefix(name, "word/footer") ||
 					name == "word/footnotes.xml" || name == "word/endnotes.xml")):
-			if err := checkWordXML(ctx, file, face, fallbackFace, warnings); err != nil {
+			if err := checkWordXML(ctx, file, face, fallbackFace, report.warnings); err != nil {
 				return err
 			}
 		}
@@ -94,6 +94,9 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 		FontSymbol:          fallbackName,
 		ResolveFont:         c.resolveDOCXFont,
 		ResolveFallbackBold: func() []byte { return c.resolveSubstituteFont("notosanssc", "Bold") },
+		// The renderer still draws with its fallback faces; the report only
+		// tells the caller which families to install for a faithful layout.
+		MissingFonts: report.addMissingFonts,
 	})
 }
 
