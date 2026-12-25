@@ -66,6 +66,10 @@ github.com/hanxi/docx2pdf-go v0.1.1 h1:mPl9gLB1dgLraHxtk6O1G5XKxTS8TvDBWM7ZdWKwv
 github.com/hanxi/docx2pdf-go v0.1.1/go.mod h1:FxoON6ct/TPQ6roVZ2wciVLXDeYlnlKtrANMNd2htq4=
 github.com/hanxi/docx2pdf-go v0.1.2 h1:zT2nbfaW/RpnWa/4h9AiBBxGoRnkgwhmqemwuTAwWdo=
 github.com/hanxi/docx2pdf-go v0.1.2/go.mod h1:FxoON6ct/TPQ6roVZ2wciVLXDeYlnlKtrANMNd2htq4=
+github.com/hanxi/docx2pdf-go v0.1.3 h1:OMhbHulgYoL2dvtgskYgGTrF/8qcnNd5TeNK0vZjHrc=
+github.com/hanxi/docx2pdf-go v0.1.3/go.mod h1:32zILi4Lx8CbhhZmeqoEmAldgdXpFIWS8HQHrrSDMuI=
+github.com/hanxi/docx2pdf-go v0.1.4 h1:k8I5SWMN77dq/cn5tBcbpvLKaRpCrE1UWHAhBXKwi4E=
+github.com/hanxi/docx2pdf-go v0.1.4/go.mod h1:32zILi4Lx8CbhhZmeqoEmAldgdXpFIWS8HQHrrSDMuI=
 github.com/hhrutter/tiff v1.0.8 h1:uJIg9m6cfam+GqsZrtrmHNvnjchnsENtyEjOfSvOb+8=
 github.com/hhrutter/tiff v1.0.8/go.mod h1:XsBnsIe/pJedrn5ppmL1zu2DIGfwXqlfQFK60vztqCE=
 github.com/jung-kurt/gofpdf v1.0.0/go.mod h1:7Id9E/uU8ce6rXgefFLlgrJj/GYY22cpxn+r32jIOes=
