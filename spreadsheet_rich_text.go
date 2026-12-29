@@ -111,7 +111,7 @@ func readXLSXRichStrings(ctx context.Context, files map[string]*zip.File) (map[i
 	}
 }
 
-func (run xlsxRichRun) face(base *excelize.Font) legacydoc.FontFace {
+func (run xlsxRichRun) face(l *layout, base *excelize.Font) legacydoc.FontFace {
 	bold, italic := run.Style.Bold.enabled(base.Bold), run.Style.Italic.enabled(base.Italic)
 	family := run.Style.Family.Name
 	if family == "" {
@@ -120,7 +120,7 @@ func (run xlsxRichRun) face(base *excelize.Font) legacydoc.FontFace {
 	if !bold && !italic && strings.EqualFold(family, "courier") {
 		return legacydoc.DejaVuSansMono
 	}
-	return officeTextFace(family, bold, italic)
+	return l.textFace(family, bold, italic)
 }
 
 func (run xlsxRichRun) foreground(book *excelize.File, font *excelize.Font) color.NRGBA {
@@ -181,7 +181,7 @@ func (sheet *sheetPagination) measureXLSXRichText(cell xlsxRichCell, original st
 		if points > 0 {
 			size = min(points, 409) * sheet.scale
 		}
-		if err := sheet.l.appendWordText(&styled, run.Text, size, run.face(base)); err != nil {
+		if err := sheet.l.appendWordText(&styled, run.Text, size, run.face(sheet.l, base)); err != nil {
 			return nil, 0, err
 		}
 	}
@@ -212,6 +212,9 @@ func (sheet *sheetPagination) drawXLSXRichCell(cell sheetPlacedCell, left, right
 			x = right - padding - line.width
 		}
 		height := max(sheet.lineHeight, line.size*1.25)
+		if cell.richLeadingScale > 0 {
+			height *= cell.richLeadingScale
+		}
 		if cutMerge {
 			var err error
 			line, x, err = l.visibleSheetLine(line, x, visibleLeft, visibleRight)

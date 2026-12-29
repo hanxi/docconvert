@@ -12,6 +12,11 @@ func (l *layout) renderWordColumns(section legacydoc.Section, balance bool) erro
 		return fmt.Errorf("%w: Word columns share a page with wrapped drawings or notes", legacydoc.ErrUnsupportedLayout)
 	}
 	for _, block := range section.Blocks {
+		// Respect the author's explicit breaks instead of rebalancing the
+		// same columns before the following continuous section.
+		if block.ColumnBreak || block.PageBreakBefore {
+			balance = false
+		}
 		if len(block.Cells) != 0 || !block.Image.Empty() || len(block.Floating) != 0 || len(block.Notes) != 0 {
 			return fmt.Errorf("%w: non-text content in Word columns", legacydoc.ErrUnsupportedLayout)
 		}
@@ -20,11 +25,13 @@ func (l *layout) renderWordColumns(section legacydoc.Section, balance bool) erro
 		return l.balanceWordColumns(section)
 	}
 	top, column := l.y, 0
+	deepest := l.y
 	startPage := func() error {
 		if err := l.page(); err != nil {
 			return err
 		}
 		top, column = l.y, 0
+		deepest = l.y
 		return nil
 	}
 	advanceColumn := func() error {
@@ -32,6 +39,7 @@ func (l *layout) renderWordColumns(section legacydoc.Section, balance bool) erro
 			return startPage()
 		}
 		column++
+		deepest = max(deepest, l.y)
 		l.y = top
 		return nil
 	}
@@ -131,6 +139,7 @@ func (l *layout) renderWordColumns(section legacydoc.Section, balance bool) erro
 		}
 		l.y += block.AfterSpacing
 	}
+	l.y = max(l.y, deepest)
 	return nil
 }
 

@@ -34,3 +34,10 @@ Both projects distribute these files under Apache License 2.0. See the [license 
 [`sample_zh.docx`](https://github.com/hanxi/docx2pdf-go/blob/2cca4f50c40b84a17cbd209b93cbeab47320ce3c/testdata/sample_zh.docx) is an unchanged [MIT-licensed](LICENSE-docx2pdf-go.txt) fixture for Chinese line wrapping, mixed English text and paragraph spacing.
 
 中文折行、中英混排与段落间距样例 `sample_zh.docx` 保留上游原始内容，来源和 MIT 许可证见上方链接。
+
+## OpenDocument
+
+`sample.odt`, `sample.ods` and `sample.odp` are original project fixtures
+(MIT). They were authored using odfpy and saved with LibreOffice 7.4.7.2.
+They cover a bilingual report with a list and a table, a budget with a SUM
+formula, and a two-page widescreen presentation with a colored shape.

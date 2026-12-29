@@ -28,6 +28,8 @@ go install github.com/hanxi/docconvert/cmd/docconvert@latest
 ## 转换为 PDF
 
 ```sh
+docconvert convert -notes -hidden-slides 演示.odp
+docconvert convert -password-stdin 预算.ods  # 从管道读取密码
 docconvert convert 报告.docx                 # 输出到 报告.pdf
 docconvert convert a.docx b.xlsx -o out/     # 每个文件输出到 out/ 目录
 docconvert convert 扫描1.png 扫描2.png -o 扫描.pdf   # 多张 PNG 合成一个多页 PDF
@@ -38,7 +40,7 @@ docconvert convert 说明.txt -paper A5       # 文本按 A5 排版
 
 | 扩展名 | 说明 |
 | --- | --- |
-| doc、docx、xls、xlsx、ppt、pptx | 与库相同的 Office 转换和字体回退，需要字体 |
+| doc、docx、xls、xlsx、ppt、pptx、odt、ods、odp | 与库相同的 Office 转换和字体回退，需要字体 |
 | ofd | 不需要字体 |
 | txt | 按 `-paper` 指定的纸张排版，默认 A4，需要字体 |
 | png | 按 `-dpi` 计算页面尺寸，默认 300，多张 PNG 合成一个 PDF，不需要字体 |
@@ -70,6 +72,8 @@ Office、文本、水印和修复需要字体。发布包不内嵌字体，体�
 找不到可用字体时，`convert` 的 Office 和 txt 输入、`watermark`、`repair` 以状态 1 结束并提示用 `-font`；OFD、PNG、JPEG 不需要字体。自动选用系统字体时命令会在标准错误打印所用路径，`-q` 关闭。
 
 ```sh
+docconvert convert -notes -hidden-slides 演示.odp
+docconvert convert -password-stdin 预算.ods  # 从管道读取密码
 docconvert convert 报告.docx -font /path/NotoSansSC-Regular.ttf
 docconvert watermark -text "内部资料" -font /path/NotoSansSC-Regular.ttf 输入.pdf 输出.pdf
 ```

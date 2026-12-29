@@ -16,6 +16,12 @@ make test-docconvert-parity
 
 在 CUPS Web 中执行 `make all` 后，运行 `make test-office-print`。测试将每份样本交给转换接口和定时打印任务，逐页比较接口返回的 PDF 和本地模拟 IPP 打印机收到的 PDF。无需连接实体打印机。
 
+## OpenDocument
+
+[38 份 OpenDocument 样本对照结果](odf-audit.md)
+
+三份 `testdata/office/sample.od*` 样本包含双语报告、公式合计及两页演示文稿。用 LibreOffice 导出参考 PDF 后，除页数外还要核对纸张尺寸、换行、字体和图表标签。运行 `go test ./internal/odf` 检查包结构、命名空间、样式、加密和资源限制，运行 `go test . -run 'Test(OD|OpenDocument|OpenFormula)'` 验证渲染、拼版与公式。
+
 ## DOCX 表格与截图回归
 
 `sample_zh.docx` 的表格没有指定总宽度和布局方式。第一列宽 3000 twips，换算为 150 磅。测试直接测量 PDF 中“项目”和“说明”的起点间距。按单元格文字长短重新分配列宽时，这个距离曾缩小到 64.07 磅。

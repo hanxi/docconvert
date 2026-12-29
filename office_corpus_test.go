@@ -114,6 +114,9 @@ func TestOfficeCorpusConvertsSearchableOrVisiblePDF(t *testing.T) {
 		{file: "shapes.pptx", imageOnly: []int{3, 6}, searchable: "LearningPPTX", pages: 6},
 		{file: "smartart-simple.pptx", alsoContains: []string{"abc", "def", "ghi", "Shapesarestyledwiththeme"}, searchable: "SmartArt", pages: 1},
 		{file: "WithMaster.pptx", alsoContains: []string{"ThistextcomesfromtheMasterSlide", "Footerfromthemasterslide"}, searchable: "Firstpagetitle", pages: 2},
+		{file: "sample.odt", searchable: "OpenDocumentreport", alsoContains: []string{"你好", "Paper", "Total", "15"}, pages: 1},
+		{file: "sample.ods", searchable: "Item", alsoContains: []string{"Count", "Paper", "Ink", "Total", "15"}, pages: 1},
+		{file: "sample.odp", searchable: "OpenDocumentslides", alsoContains: []string{"Secondpage", "CUPSWeb"}, pages: 2},
 		{file: "hello.ofd", searchable: "Hello, World!", pages: 1},
 		{file: "multi-doc.ofd", searchable: "文档体 B", pages: 2},
 		{file: "shading.ofd", searchable: "AxialShd", pages: 5},
@@ -345,8 +348,7 @@ func TestOfficeCorpusConvertsSearchableOrVisiblePDF(t *testing.T) {
 			t.Fatal(err)
 		}
 		for _, entry := range entries {
-			switch strings.ToLower(filepath.Ext(entry.Name())) {
-			case ".doc", ".xls", ".ppt", ".docx", ".xlsx", ".pptx":
+			if IsOfficeFormat(filepath.Ext(entry.Name())) {
 				if !covered[entry.Name()] {
 					t.Errorf("missing print expectations for %s/%s", folder, entry.Name())
 				}

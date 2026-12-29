@@ -32,6 +32,7 @@ type pptTextFrame struct {
 }
 
 type pptTextLine struct {
+	before, after      float64
 	line               wordRunLine
 	bullet             pptBulletMark
 	height             float64
@@ -335,6 +336,7 @@ func (l *layout) drawPPTTextFrame(frame *pptTextFrame, x, y, w, h float64, ancho
 		top += remaining
 	}
 	for _, line := range frame.lines {
+		top += line.before
 		bullet := line.bullet
 		markX := x + frame.left + line.markX
 		if bullet.picture != nil {
@@ -353,7 +355,7 @@ func (l *layout) drawPPTTextFrame(frame *pptTextFrame, x, y, w, h float64, ancho
 		if err := l.drawWordRunLine(line.line, x+frame.left+line.left, top, width-line.left-line.right, line.height, line.align); err != nil {
 			return err
 		}
-		top += line.height
+		top += line.height + line.after
 	}
 	return nil
 }

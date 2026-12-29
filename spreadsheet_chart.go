@@ -198,7 +198,7 @@ func (l *layout) chartTitle(chart sheetplot.Chart, area chartRect, scale float64
 	}
 	text := strings.Join(strings.Fields(chart.Title), " ")
 	size := min(font.Size*scale, area.h/5, 48)
-	face := officeTextFace(font.Family, font.Bold, font.Italic)
+	face := l.textFace(font.Family, font.Bold, font.Italic)
 	// Measure with the actual faces, including CJK fallback runs.
 	for attempt := 0; attempt < 2; attempt++ {
 		var b wordRunBuilder

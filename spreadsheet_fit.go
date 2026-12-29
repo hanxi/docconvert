@@ -8,10 +8,13 @@ import (
 
 // A zero limit means that the axis may use as many pages as necessary.
 type sheetFitPages struct {
-	width, height int
+	width, height, total int
 }
 
 func (fit sheetFitPages) accepts(panes int, pages []sheetPage) bool {
+	if fit.total > 0 && len(pages) > fit.total {
+		return false
+	}
 	if fit.width > 0 && panes > fit.width {
 		return false
 	}
@@ -39,7 +42,7 @@ func (sheet *sheetPagination) preparePages(area cellRange, titleRows, titleCols 
 		return nil, err
 	}
 	sheet.panes, sheet.scale = panes, scale
-	sheet.fixedRowGeometry = paneOptions.printScale > 0 && !sheet.metadata.xlsx
+	sheet.fixedRowGeometry = paneOptions.printScale > 0 && !sheet.metadata.modern
 	sheet.clipDrawingColumns = paneOptions.printScale > 0 && titleCols.first == 0
 	if err := sheet.reserveFurniture(); err != nil {
 		return nil, err
@@ -47,19 +50,27 @@ func (sheet *sheetPagination) preparePages(area cellRange, titleRows, titleCols 
 	sheet.size = 10 * scale
 	sheet.lineHeight = sheet.size * 1.35
 	pages, err := sheet.plan(area, titleRows, budget)
-	if err != nil || !sheet.metadata.earlyBIFF || sheet.metadata.printGridlines ||
-		sheet.metadata.printHeadings || sheet.furniture != nil {
+	omitEmpty := sheet.metadata.earlyBIFF && !sheet.metadata.printGridlines && !sheet.metadata.printHeadings && sheet.furniture == nil
+	if err != nil || !omitEmpty && sheet.spillAfter == 0 {
 		return pages, err
 	}
 	// A horizontal pane may extend past its last printable cell because
 	// another pane shares the same row range. Omit wholly empty pages.
 	return slices.DeleteFunc(pages, func(page sheetPage) bool {
+		if sheet.spillAfter > 0 && sheet.panes[page.pane].firstColumn <= sheet.spillAfter {
+			return false
+		}
 		for _, block := range page.blocks {
 			pane := block.panes[page.pane]
 			if len(pane.drawings) > 0 {
 				return false
 			}
 			for _, cell := range pane.cells {
+				// In the spill pane only a span that crosses the pane
+				// boundary has content. Empty cells may have a blank line.
+				if sheet.spillAfter > 0 && cell.leftOutside == 0 {
+					continue
+				}
 				index := cell.r.left + excelize.MaxColumns*(cell.r.top-1)
 				if len(cell.lines)+len(cell.richLines) > 0 || sheet.metadata.cellStyles[index] != 0 {
 					return false

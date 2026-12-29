@@ -3,6 +3,7 @@ package legacydoc
 import (
 	"encoding/binary"
 	"errors"
+	"image/color"
 	"math"
 )
 
@@ -10,6 +11,7 @@ import (
 // section-break kind: continuous (0), new page (2), even (3), or odd (4).
 // Negative top and bottom margins are fixed at their absolute values.
 type Section struct {
+	Background                     color.NRGBA
 	Width, Height                  float64
 	Left, Right, Top, Bottom       float64
 	Break                          int

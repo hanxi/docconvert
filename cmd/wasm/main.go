@@ -9,9 +9,6 @@ import (
 	"syscall/js"
 
 	"github.com/hanxi/docconvert"
-	"github.com/hanxi/docconvert/internal/legacydoc"
-	"github.com/hanxi/docconvert/internal/legacyppt"
-	"github.com/hanxi/docconvert/internal/legacyxls"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
 )
 
@@ -22,21 +19,8 @@ func main() {
 	js.Global().Set("cupsWebConvertOFD", js.FuncOf(convertOFD))
 	js.Global().Set("cupsWebConvertOffice", officeTask(convertOffice))
 	registerStyleFonts()
-	js.Global().Set("cupsWebDOCFontPlan", officeFontPlan(func(src []byte) ([]string, error) {
-		return legacydoc.FontNames(src), nil
-	}))
-	js.Global().Set("cupsWebDOCXFontPlan", xmlFontPlan(docconvert.DOCXFontNames))
-	js.Global().Set("cupsWebXLSFontPlan", officeFontPlan(func(src []byte) ([]string, error) {
-		return legacyxls.FontNames(src), nil
-	}))
-	js.Global().Set("cupsWebXLSXFontPlan", xmlFontPlan(docconvert.XLSXFontNames))
-	js.Global().Set("cupsWebPPTFontPlan", officeFontPlan(func(src []byte) ([]string, error) {
-		return legacyppt.FontNames(src), nil
-	}))
-	js.Global().Set("cupsWebPPTXFontPlan", xmlFontPlan(docconvert.PPTXFontNames))
-	registerFonts := js.FuncOf(registerOfficeFonts)
-	js.Global().Set("cupsWebRegisterOfficeFonts", registerFonts)
-	js.Global().Set("cupsWebRegisterDOCXFonts", registerFonts)
+	js.Global().Set("cupsWebOfficeFontPlan", js.FuncOf(officeFontPlan))
+	js.Global().Set("cupsWebRegisterOfficeFonts", js.FuncOf(registerOfficeFonts))
 	js.Global().Set("cupsWebPreparePDF", js.FuncOf(preparePDF))
 	js.Global().Set("cupsWebScalePDF", js.FuncOf(scalePDF))
 	js.Global().Set("cupsWebConvertText", js.FuncOf(convertText))
@@ -156,11 +140,12 @@ func documentResult(output []byte, pages int) map[string]any {
 	return map[string]any{"data": data, "pages": pages}
 }
 
-func convertOffice(resolve docconvert.DOCXFontResolver, args []js.Value) any {
+func convertOffice(resolve docconvert.OfficeFontResolver, args []js.Value) any {
 	const maxInput = 64 << 20
 	const maxFontSize = 24 << 20
-	if (len(args) != 3 && len(args) != 4) || args[1].Type() != js.TypeString ||
-		len(args) == 4 && args[3].Type() != js.TypeString ||
+	if len(args) < 3 || len(args) > 5 || args[1].Type() != js.TypeString ||
+		len(args) >= 4 && args[3].Type() != js.TypeString ||
+		len(args) == 5 && args[4].Type() != js.TypeString ||
 		args[0].Type() != js.TypeObject || args[2].Type() != js.TypeObject ||
 		!args[0].InstanceOf(js.Global().Get("Uint8Array")) || !args[2].InstanceOf(js.Global().Get("Uint8Array")) {
 		return map[string]any{"error": "expected Office bytes, format, font and optional file name"}
@@ -178,10 +163,18 @@ func convertOffice(resolve docconvert.DOCXFontResolver, args []js.Value) any {
 	converter := officeConverter(font, resolve)
 	var output bytes.Buffer
 	filename := ""
-	if len(args) == 4 {
+	if len(args) >= 4 {
 		filename = args[3].String()
 	}
-	warnings, missingFonts, err := converter.ConvertNamedReport(context.Background(), bytes.NewReader(source), int64(size), &output, args[1].String(), filename)
+	opts := docconvert.OfficeOptions{Format: args[1].String(), Filename: filename}
+	if len(args) == 5 {
+		opts.ODF.Password = []byte(args[4].String())
+		defer clear(opts.ODF.Password)
+	}
+	warnings, missingFonts, err := converter.ConvertWithOptions(context.Background(), bytes.NewReader(source), int64(size), &output, opts)
+	if errors.Is(err, docconvert.ErrODFPassword) {
+		return map[string]any{"error": err.Error(), "code": "ODF_PASSWORD"}
+	}
 	if err != nil {
 		return map[string]any{"error": err.Error()}
 	}
@@ -252,7 +245,7 @@ func preparePDF(_ js.Value, args []js.Value) any {
 	return documentResult(output.Bytes(), pages)
 }
 
-func composeDocuments(resolve docconvert.DOCXFontResolver, args []js.Value) any {
+func composeDocuments(resolve docconvert.OfficeFontResolver, args []js.Value) any {
 	if len(args) != 4 || !js.Global().Get("Array").Call("isArray", args[0]).Bool() ||
 		args[1].Type() != js.TypeString || args[2].Type() != js.TypeString ||
 		args[3].Type() != js.TypeObject || !args[3].InstanceOf(js.Global().Get("Uint8Array")) {

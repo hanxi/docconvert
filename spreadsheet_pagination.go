@@ -248,7 +248,7 @@ type sheetPagination struct {
 	metadata                   sheetPrintData
 	drawings                   []worksheetDrawing
 	rows                       [][]string
-	centerAcross               []cellRange
+	merges, centerAcross       []cellRange
 	panes                      []sheetPane
 	columnOffsets              []float64
 	scale, size, lineHeight    float64
@@ -256,6 +256,7 @@ type sheetPagination struct {
 	headerOffset, footerOffset float64
 	firstPageNumber            int
 	automaticAreaRight         int
+	spillAfter                 int
 	centerVertically           bool
 	clipDrawingColumns         bool
 	fixedRowGeometry           bool
@@ -274,6 +275,7 @@ type sheetPlacedCell struct {
 	r                         cellRange
 	vertical                  string
 	textHeight                float64
+	richLeadingScale          float64
 	lines                     []string
 	richLines                 []wordRunLine
 	clipRight                 int
@@ -355,7 +357,7 @@ func (sheet *sheetPagination) regions(top, bottom int, strictRows bool) ([]sheet
 		if err != nil {
 			return nil, err
 		}
-		merges, err := sheetMerges(sheet.book, sheet.name, area, strictRows, pane.gap, sheet.centerAcross)
+		merges, err := sheetMerges(sheet.merges, area, strictRows, pane.gap, sheet.centerAcross)
 		if err != nil {
 			return nil, err
 		}
@@ -461,7 +463,7 @@ func (sheet *sheetPagination) measure(row, blockEnd int, regions []sheetRegion) 
 			return block, err
 		}
 		heights[y-row+1] = height * sheet.scale
-		if !sheet.fixedRowGeometry && !sheet.metadata.xlsx {
+		if !sheet.fixedRowGeometry && !sheet.metadata.modern {
 			heights[y-row+1] = max(sheet.lineHeight+4*sheet.scale, heights[y-row+1])
 		}
 	}
@@ -599,7 +601,7 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 				font = continued.font
 			}
 			placement.fill = sheet.metadata.cellFills[index]
-			if !sheet.metadata.xlsx {
+			if !sheet.metadata.modern {
 				placement.fill, placement.background = style.fill, style.background
 			}
 			placement.pattern = style.pattern
@@ -610,7 +612,7 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 			if font != nil && value != "" && (font.Strike || font.Underline != "" || format.Wrap || strings.IndexFunc(value, func(r rune) bool { return r > 255 }) >= 0) {
 				rich, styled = xlsxRichCell{font: font}, true
 			}
-			if !styled && value != "" && style.font != nil && officeTextFace(style.font.Family, false, false) != legacydoc.DefaultFont {
+			if !styled && value != "" && style.font != nil && sheet.l.textFace(style.font.Family, false, false) != legacydoc.DefaultFont {
 				// Match the Normal-style column metrics with the face used
 				// to measure and paint text, including per-glyph fallback.
 				rich, styled = xlsxRichCell{font: style.font}, true
@@ -646,7 +648,7 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 						// when the text continues on a later column pane.
 						if sheet.metadata.legacyFonts != nil {
 							if font != nil {
-								placement.face = officeTextFace(font.Family, font.Bold, font.Italic)
+								placement.face = sheet.l.textFace(font.Family, font.Bold, font.Italic)
 							}
 							if err := sheet.l.setWordFont(placement.face, size); err != nil {
 								return err
@@ -677,16 +679,18 @@ func (sheet *sheetPagination) measurePane(row, blockEnd int, pane sheetPane, reg
 				}
 			}
 			placement.textHeight = textHeight
-			savedHeight := sheet.metadata.rowHeights[displayRow] > 0
+			// ODF optimal heights are minimums. Wrapping can change with
+			// fallback fonts, so measure the displayed lines before clipping.
+			savedHeight := sheet.metadata.rowHeights[displayRow] > 0 && !(format.Wrap && sheet.metadata.optimalRows[displayRow])
 			if !sheet.fixedRowGeometry && !savedHeight {
 				requiredHeight := textHeight
-				if !sheet.metadata.xlsx || format.Wrap {
+				if !sheet.metadata.modern || format.Wrap {
 					requiredHeight += 4 * sheet.scale
 				}
 				delta := max(0, requiredHeight-heights[displayRow-row+1])
 				heights[displayRow-row+1] += delta
 			}
-			if len(placement.lines)+len(placement.richLines) > 0 && (cutMerge || sheet.fixedRowGeometry || sheet.metadata.xlsx && (!format.Wrap || savedHeight)) {
+			if len(placement.lines)+len(placement.richLines) > 0 && (cutMerge || sheet.fixedRowGeometry || sheet.metadata.modern && (!format.Wrap || savedHeight)) {
 				placement.clipRight = cell.right
 				if !format.Wrap && !style.shrink && !format.Numeric &&
 					(placement.alignment == biff.AlignGeneral || placement.alignment == biff.AlignLeft) &&
@@ -959,13 +963,19 @@ func (sheet *sheetPagination) drawBlock(block sheetRowBlock, paneIndex int) erro
 			bottom := sheet.l.y + heights[cell.r.bottom-row+1]
 			sheet.l.pdf.SaveGraphicsState()
 			sheet.l.pdf.ClipPolygon([]gopdf.Point{{X: x, Y: y}, {X: right, Y: y}, {X: right, Y: bottom}, {X: x, Y: bottom}})
-			if sheet.metadata.xlsx && cell.wrap && len(cell.lines) > 1 {
+			if sheet.metadata.optimalRows != nil && cell.wrap && len(cell.richLines) > 1 && cell.textHeight > 0 {
+				// Reduce leading in tightly packed, explicitly sized ODF rows.
+				// A shorter row still clips instead of overlapping the next one.
+				if ratio := (bottom - y) / cell.textHeight; ratio >= .7 && ratio <= 1 {
+					padding, cell.richLeadingScale = 0, ratio
+				}
+			} else if sheet.metadata.modern && cell.wrap && len(cell.lines) > 1 {
 				// A fixed row may have room for the glyphs but not the
 				// default leading. Compress the leading before clipping.
 				if step := (bottom - y) / float64(len(cell.lines)); step < lineHeight && step >= lineHeight*.7 {
 					padding, lineHeight = 0, step
 				}
-			} else if !sheet.metadata.xlsx || !cell.wrap {
+			} else if !sheet.metadata.modern || !cell.wrap {
 				padding = 0
 				lineHeight = min(lineHeight, bottom-y)
 			}

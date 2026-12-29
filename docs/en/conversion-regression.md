@@ -16,6 +16,12 @@ The [per-file print report](office-audit.md) lists page counts, text statistics 
 
 After a CUPS Web build with `make all`, run `make test-office-print` there. The conversion API and a scheduled print job use the same input. The test compares rendered PDF pages from the API and a local IPP test server. No physical printer is required.
 
+## OpenDocument
+
+[Results for 38 OpenDocument fixtures](odf-audit.md)
+
+The three `testdata/office/sample.od*` files cover a bilingual report, a calculated total, and two slides. Compare page size, line breaks, fonts and chart labels against LibreOffice PDF exports. Matching page counts alone cannot establish visual fidelity. Run `go test ./internal/odf` for archive, namespace, style, encryption and resource checks. Run `go test . -run 'Test(OD|OpenDocument|OpenFormula)'` for rendering, composition and formula regressions.
+
 ## DOCX tables and snapshots
 
 The table in `sample_zh.docx` omits the table width and layout mode. Its first column measures 3000 twips, or 150 pt. The test measures the distance between the starting positions of the two headers, 项目 and 说明, in the PDF. Redistributing the widths by text length previously reduced this distance to 64.07 pt.

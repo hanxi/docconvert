@@ -7,7 +7,7 @@ import (
 
 func TestOfficeSubstitutesAreIndependentOfDOCXOverrides(t *testing.T) {
 	user, packaged := []byte("user"), []byte("bundled")
-	converter := NewOfficeConverter(nil, "").WithDOCXFonts(func(name, style string) []byte {
+	converter := NewOfficeConverter(nil, "").WithOfficeFonts(func(name, style string) []byte {
 		if name == "carlito" && style == "BoldItalic" {
 			return user
 		}
@@ -24,7 +24,7 @@ func TestOfficeSubstitutesAreIndependentOfDOCXOverrides(t *testing.T) {
 	if got := converter.resolveSubstituteFont("carlito", "BoldItalic"); !bytes.Equal(got, packaged) {
 		t.Errorf("substitute = %q, want %q", got, packaged)
 	}
-	if got := converter.WithDOCXFonts(nil).resolveDOCXFont("calibri light", true, true); !bytes.Equal(got, packaged) {
+	if got := converter.WithOfficeFonts(nil).resolveDOCXFont("calibri light", true, true); !bytes.Equal(got, packaged) {
 		t.Errorf("DOCX fallback = %q, want %q", got, packaged)
 	}
 	if got := converter.resolveSubstituteFont("unlisted", "Regular"); got != nil {

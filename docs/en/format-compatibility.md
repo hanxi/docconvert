@@ -6,10 +6,15 @@ Native Go and browser WASM share the conversion implementation. Regression tests
 
 [Office print PDFs by fixture](office-audit.md)
 
+OpenDocument input uses packaged XML, embedded TrueType fonts and static resources. Password support covers LibreOffice AES-256-CBC packages using PBKDF2 and SHA-256 start keys. Other encryption profiles can fail. The output PDF is unencrypted. The converter does not execute macros or retrieve external data.
+
 ## By format
 
 | Format | Current limits and cases needing review |
 | --- | --- |
+| ODT | Paragraphs, styles, sections, lists, tables, headers, notes, links, images and math are laid out for print. Verify vertical or bidirectional text, revision marks, complex column flows and advanced MathML. |
+| ODS | Print areas, repeated titles, merges, styles, charts and local formulas are supported. The evaluator covers a subset of OpenFormula. Unsupported formulas use their saved result with a warning. Without one, review is required. Check cross-page text, conditional icons, and chart labels. Pivot tables use saved data. |
+| ODP | Slides use masters, text, tables, pictures, shapes and charts. Hidden slides and notes are opt-in. Media and effects are static. Check custom geometry, gradients, shadows, and objects with no preview. |
 | DOCX | Fixtures cover mixed-script fonts, paragraph spacing, three-part footers, header pictures, numbering, table column widths, table footnotes and mixed image formats. Preview floating object wrapping, complex sections and pagination with substituted fonts. |
 | DOC (Word 6, 95, 97 and later) | Font substitution can change wrapping and paragraph spacing. Mixed encodings, Word 6/95 lists, notes containing tables or images, floating content in columns, and linked or overflowing text boxes need more fixtures. |
 | Flat DOC (Word 1.x/2.0 for Windows) | Body text, basic sections, text headers and footers, and pagination are covered. Original font appearance, character colors, complex borders, tables, pictures, and notes need further work. Word 1.x and fast-save text ordering are covered mainly by synthetic records. |

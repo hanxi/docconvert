@@ -12,6 +12,7 @@ import (
 	"sync"
 
 	"github.com/hanxi/docconvert/internal/legacyxls"
+	"github.com/hanxi/docconvert/internal/odf"
 	"github.com/signintech/gopdf"
 )
 
@@ -85,8 +86,8 @@ type OfficeConverter struct {
 	fontPath         string
 	fontFallbackPath string
 	loadFont         func() (*gopdf.FontContainer, error)
-	docxFonts        DOCXFontResolver
-	substituteFonts  DOCXFontResolver
+	namedFonts       OfficeFontResolver
+	substituteFonts  OfficeFontResolver
 }
 
 func NewOfficeConverter(font []byte, fontPath string) *OfficeConverter {
@@ -132,6 +133,33 @@ func (c *OfficeConverter) ConvertNamed(ctx context.Context, src io.ReaderAt, siz
 // user exactly what to add before converting again. The names are empty for
 // formats other than DOCX.
 func (c *OfficeConverter) ConvertNamedReport(ctx context.Context, src io.ReaderAt, size int64, dst io.Writer, format, filename string) ([]OfficeWarning, []string, error) {
+	return c.ConvertWithOptions(ctx, src, size, dst, OfficeOptions{Format: format, Filename: filename})
+}
+
+// IsOfficeFormat is shared by upload filters, the CLI, and composition.
+// format may include the leading period of a filename extension.
+func IsOfficeFormat(format string) bool {
+	return isOfficeFormat(strings.ToLower(strings.TrimPrefix(format, ".")))
+}
+
+func isOfficeFormat(format string) bool {
+	switch format {
+	case "doc", "docx", "xls", "xlsx", "ppt", "pptx":
+		return true
+	}
+	return odf.Supports(format)
+}
+
+// OfficeOptions describes one conversion, including the original display name.
+type OfficeOptions struct {
+	Format   string
+	Filename string
+	ODF      ODFOptions
+}
+
+// ConvertWithOptions renders a single document and reports fidelity warnings and missing fonts.
+func (c *OfficeConverter) ConvertWithOptions(ctx context.Context, src io.ReaderAt, size int64, dst io.Writer, options OfficeOptions) ([]OfficeWarning, []string, error) {
+	format, filename := options.Format, options.Filename
 	if err := ctx.Err(); err != nil {
 		return nil, nil, err
 	}
@@ -143,7 +171,7 @@ func (c *OfficeConverter) ConvertNamedReport(ctx context.Context, src io.ReaderA
 	}
 
 	format = strings.ToLower(strings.TrimPrefix(format, "."))
-	if format != "docx" && format != "xlsx" && format != "pptx" && format != "xls" && format != "doc" && format != "ppt" {
+	if !isOfficeFormat(format) {
 		return nil, nil, ErrUnsupportedOffice
 	}
 	var legacyWorkbook *legacyxls.Workbook
@@ -168,18 +196,20 @@ func (c *OfficeConverter) ConvertNamedReport(ctx context.Context, src io.ReaderA
 	if err != nil {
 		return nil, nil, err
 	}
+	filename = path.Base(strings.ReplaceAll(filename, "\\", "/"))
+	if filename == "." || filename == "/" || filename == ".." {
+		filename = ""
+	}
 	report := newOfficeReport()
 	switch format {
+	case "odt", "ods", "odp":
+		err = odfError(c.renderODF(ctx, files, dst, format, filename, options.ODF, report))
 	case "docx":
 		if files["word/document.xml"] == nil {
 			return nil, nil, ErrInvalidOfficeDocument
 		}
 		err = c.renderDOCX(ctx, src, size, files, dst, report)
 	case "xlsx":
-		filename = path.Base(strings.ReplaceAll(filename, "\\", "/"))
-		if filename == "." || filename == "/" || filename == ".." {
-			filename = ""
-		}
 		err = c.renderXLSX(ctx, src, size, files, "", filename, dst, report.warnings, legacyWorkbook)
 	case "pptx":
 		err = c.renderPPTX(ctx, src, size, files, dst, report.warnings)

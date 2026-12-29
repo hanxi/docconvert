@@ -90,9 +90,9 @@ func check(opts options, paths []string) error {
 
 func checkDocument(converter *docconvert.OfficeConverter, font []byte, opts options, path string) error {
 	format := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
-	switch format {
-	case "doc", "docx", "xls", "xlsx", "ppt", "pptx", "ofd", "txt":
-	case "pdf":
+	switch {
+	case docconvert.IsOfficeFormat(format), format == "ofd", format == "txt":
+	case format == "pdf":
 		if opts.watermark == "" && opts.pdfPrepare == "" {
 			return fmt.Errorf("PDF input requires -watermark-text or -pdf-prepare")
 		}

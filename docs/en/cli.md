@@ -28,6 +28,8 @@ go install github.com/hanxi/docconvert/cmd/docconvert@latest
 ## Convert to PDF
 
 ```sh
+docconvert convert -notes -hidden-slides slides.odp
+docconvert convert -password-stdin budget.ods     # read a password from a pipe
 docconvert convert report.docx                  # writes report.pdf
 docconvert convert a.docx b.xlsx -o out/        # writes each PDF into out/
 docconvert convert scan1.png scan2.png -o scan.pdf   # merges PNGs into one PDF
@@ -38,7 +40,7 @@ Supported input formats:
 
 | Extension | Behaviour |
 | --- | --- |
-| doc, docx, xls, xlsx, ppt, pptx | The same Office conversion and font fallback as the library. Needs a font |
+| doc, docx, xls, xlsx, ppt, pptx, odt, ods, odp | The same Office conversion and font fallback as the library. Needs a font |
 | ofd | Needs no font |
 | txt | Laid out on the paper from `-paper`, A4 by default. Needs a font |
 | png | Page size follows `-dpi`, 300 by default. Several PNGs become one PDF. Needs no font |
@@ -70,6 +72,8 @@ A system font must be a TrueType-outline font with Chinese glyphs (`.ttf` or `.t
 When no usable font is found, Office and txt inputs of `convert`, `watermark`, and `repair` exit with status 1 and ask for `-font`. OFD, PNG, and JPEG need no font. A system font chosen automatically is reported on standard error; `-q` turns that off.
 
 ```sh
+docconvert convert -notes -hidden-slides slides.odp
+docconvert convert -password-stdin budget.ods     # read a password from a pipe
 docconvert convert report.docx -font /path/NotoSansSC-Regular.ttf
 docconvert watermark -text "Internal" -font /path/NotoSansSC-Regular.ttf input.pdf output.pdf
 ```

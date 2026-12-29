@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 
+	"github.com/hanxi/docconvert/internal/legacydoc"
 	"github.com/hanxi/docconvert/internal/officeart"
 	"github.com/hanxi/docconvert/internal/slidegeom"
 	"github.com/pdfcpu/pdfcpu/pkg/api"
@@ -46,6 +47,12 @@ func (l *layout) drawTransformedOfficeShape(m slidegeom.Matrix, w, h, strokeWidt
 	}
 	layer.width, layer.height = w, h
 	layer.fontData = l.fontData
+	// Transformed shapes use a separate PDF form, but document-scoped font
+	// identifiers must refer to the same assets in all forms.
+	if l.documentFaces != nil && l.substituteFonts == nil {
+		l.substituteFonts = make(map[legacydoc.FontFace]officeFont)
+	}
+	layer.documentFaces = l.documentFaces
 	layer.resolveFont, layer.substituteFonts = l.resolveFont, l.substituteFonts
 	if err := layer.page(); err != nil {
 		return err

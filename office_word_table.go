@@ -29,8 +29,10 @@ type wordItem struct {
 }
 
 type wordCell struct {
-	x, width float64
-	items    []wordItem
+	style         *legacydoc.CellStyle
+	contentHeight float64
+	x, width      float64
+	items         []wordItem
 }
 
 type wordRow struct {
@@ -76,6 +78,9 @@ func (l *layout) measureWordBlock(block legacydoc.Block, width float64, replaceF
 		for i := range lines {
 			line := &lines[i]
 			height := block.LineHeight(line.size, 1.35)
+			if line.pictureHeight > 0 {
+				height = max(height, line.bodyHeight(block))
+			}
 			items = append(items, wordItem{alignment: block.Alignment, width: line.width, height: height, runLine: line})
 			total += height
 		}
@@ -192,10 +197,20 @@ func (l *layout) prepareWordRow(block legacydoc.Block, available float64, replac
 		cell.x = indent + float64(edges[i]-edges[0])*scale/20
 		cell.width = float64(edges[i+1]-edges[i]) * scale / 20
 		inner := cell.width - 2*row.padding
+		if i < len(block.CellStyles) {
+			cell.style = &block.CellStyles[i]
+			inner = cell.width - cell.style.PaddingLeft - cell.style.PaddingRight
+		}
 		if inner <= 0 {
 			return wordRow{}, legacydoc.ErrUnsupportedLayout
 		}
 		height := wordTableBorder
+		if cell.style != nil {
+			height = cell.style.PaddingTop + cell.style.PaddingBottom
+			if len(contents) == 0 {
+				height += wordItemLineHeight
+			}
+		}
 		for j := range contents {
 			items, itemHeight, err := l.measureSpacedWordBlock(contents, j, inner, replaceField)
 			if err != nil {
@@ -204,6 +219,7 @@ func (l *layout) prepareWordRow(block legacydoc.Block, available float64, replac
 			cell.items = append(cell.items, items...)
 			height += itemHeight
 		}
+		cell.contentHeight = height
 		row.height = max(row.height, height)
 	}
 	if block.RowHeight < 0 {
@@ -220,12 +236,25 @@ func (l *layout) drawWordRow(row wordRow, left, y float64) error {
 	l.pdf.SetStrokeColor(0, 0, 0)
 	for _, cell := range row.cells {
 		x := left + cell.x
-		l.pdf.RectFromUpperLeft(x, y, cell.width, row.height)
+		inset, leftPadding, rightPadding := wordTableBorder/2, row.padding, row.padding
+		if style := cell.style; style != nil {
+			l.drawWordCellStyle(*style, x, y, cell.width, row.height)
+			inset, leftPadding, rightPadding = style.PaddingTop, style.PaddingLeft, style.PaddingRight
+			extra := max(0, row.height-cell.contentHeight)
+			switch style.Vertical {
+			case "middle":
+				inset += extra / 2
+			case "bottom":
+				inset += extra
+			}
+		} else {
+			l.pdf.RectFromUpperLeft(x, y, cell.width, row.height)
+		}
 		if row.clip {
 			l.pdf.SaveGraphicsState()
 			l.pdf.ClipPolygon([]gopdf.Point{{X: x, Y: y}, {X: x + cell.width, Y: y}, {X: x + cell.width, Y: y + row.height}, {X: x, Y: y + row.height}})
 		}
-		_, err := l.drawWordItems(cell.items, x+row.padding, y+wordTableBorder/2, cell.width-2*row.padding)
+		_, err := l.drawWordItems(cell.items, x+leftPadding, y+inset, cell.width-leftPadding-rightPadding)
 		if row.clip {
 			l.pdf.RestoreGraphicsState()
 		}
@@ -236,15 +265,30 @@ func (l *layout) drawWordRow(row wordRow, left, y float64) error {
 	return nil
 }
 
-func (l *layout) drawWordBodyRow(block legacydoc.Block) error {
+func (n *wordNoteLayout) drawWordBodyRow(block legacydoc.Block) error {
+	l := n.layout
 	row, err := l.prepareWordRow(block, l.width-l.left-l.right, nil)
 	if err != nil {
 		return err
 	}
 	if row.height > l.height-l.top-l.bottom {
-		return legacydoc.ErrUnsupportedLayout
+		if len(block.CellStyles) == 0 || row.clip || len(block.Notes) > 0 {
+			return legacydoc.ErrUnsupportedLayout
+		}
+		return l.splitWordRow(row, block.RepeatRows)
 	}
-	if err := l.ensureSpace(row.height); err != nil {
+	if len(block.RepeatRows) > 0 && l.y+row.height+l.pageNoteHeight > l.height-l.bottom {
+		if err := l.continueWordTable(block.RepeatRows, row.height); err != nil {
+			return err
+		}
+	}
+	// Reserve the entire row and its footnotes together. Citation marks
+	// already participate in the cell's line wrapping and measurement.
+	var markers []wordNoteMarker
+	for _, ref := range block.Notes {
+		markers = append(markers, wordNoteMarker{wordNote: wordNote{note: ref.Note, label: ref.Note.Symbol}})
+	}
+	if err := n.reserveLine(row.height, markers); err != nil {
 		return err
 	}
 	if err := l.drawWordRow(row, l.left, l.y); err != nil {
@@ -252,4 +296,105 @@ func (l *layout) drawWordBodyRow(block legacydoc.Block) error {
 	}
 	l.y += row.height
 	return nil
+}
+
+func (l *layout) drawWordCellStyle(style legacydoc.CellStyle, x, y, w, h float64) {
+	l.pdf.SaveGraphicsState()
+	defer l.pdf.RestoreGraphicsState()
+	if c := style.Background; c.A != 0 {
+		l.pdf.SetFillColor(c.R, c.G, c.B)
+		l.pdf.RectFromUpperLeftWithStyle(x, y, w, h, "F")
+	}
+	border := func(rule legacydoc.ParagraphRule, x1, y1, x2, y2 float64) {
+		if rule.Width == 0 {
+			return
+		}
+		l.pdf.SetLineWidth(rule.Width)
+		l.pdf.SetStrokeColor(uint8(rule.RGB>>16), uint8(rule.RGB>>8), uint8(rule.RGB))
+		l.pdf.Line(x1, y1, x2, y2)
+	}
+	border(style.Left, x, y, x, y+h)
+	border(style.Top, x, y, x+w, y)
+	border(style.Right, x+w, y, x+w, y+h)
+	border(style.Bottom, x, y+h, x+w, y+h)
+}
+
+// Re-measure headings at the current page width. A heading too tall to
+// share the page with any body content must not create an infinite loop.
+func (l *layout) continueWordTable(headings []legacydoc.Block, reserve float64) error {
+	if err := l.page(); err != nil {
+		return err
+	}
+	var rows []wordRow
+	room := l.height - l.bottom - l.y - l.pageNoteHeight - reserve
+	for _, heading := range headings {
+		row, err := l.prepareWordRow(heading, l.width-l.left-l.right, nil)
+		if err != nil {
+			return err
+		}
+		if row.height > room {
+			l.warnings[OfficeLayoutChanged] = true
+			return nil
+		}
+		room -= row.height
+		rows = append(rows, row)
+	}
+	for _, row := range rows {
+		if err := l.drawWordRow(row, l.left, l.y); err != nil {
+			return err
+		}
+		l.y += row.height
+	}
+	return nil
+}
+
+// Break an oversized, auto-height row between measured items. Each cell
+// consumes its own lines, so shorter cells need not repeat on later pages.
+func (l *layout) splitWordRow(row wordRow, headings []legacydoc.Block) error {
+	for {
+		room := l.height - l.bottom - l.y - l.pageNoteHeight
+		part := wordRow{cells: make([]wordCell, len(row.cells))}
+		var pending bool
+		var first float64
+		for i := range row.cells {
+			src := &row.cells[i]
+			dst := &part.cells[i]
+			*dst = *src
+			height := src.style.PaddingTop + src.style.PaddingBottom
+			count := 0
+			for _, item := range src.items {
+				advance := item.height + item.before + item.after
+				if height+advance > room {
+					first = max(first, src.style.PaddingTop+src.style.PaddingBottom+advance)
+					pending = true
+					break
+				}
+				height += advance
+				count++
+			}
+			dst.items = src.items[:count]
+			src.items = src.items[count:]
+			dst.contentHeight = height
+			if count > 0 {
+				part.height = max(part.height, height)
+			}
+		}
+		if part.height > 0 {
+			if err := l.drawWordRow(part, l.left, l.y); err != nil {
+				return err
+			}
+			l.y += part.height
+		} else if !pending || l.y == l.top {
+			return legacydoc.ErrUnsupportedLayout
+		}
+		if !pending {
+			return nil
+		}
+		if first > l.height-l.top-l.bottom {
+			return legacydoc.ErrUnsupportedLayout
+		}
+		if err := l.continueWordTable(headings, first); err != nil {
+			return err
+		}
+	}
 }

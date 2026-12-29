@@ -18,6 +18,8 @@ import (
 var ErrUnsupportedLayout = errors.New("unsupported legacy Word print feature")
 
 type Block struct {
+	Bookmarks                []string // Named destinations associated with this paragraph.
+	ContextualStyle          string   // Match adjacent paragraphs to collapse contextual spacing.
 	Text                     string
 	Floating                 []FloatingPicture
 	Notes                    []NoteRef
@@ -40,11 +42,21 @@ type Block struct {
 	WidowControl             bool
 	ColumnBreak              bool
 	Cells                    [][]Block
+	RepeatRows               []Block     // Heading rows to repeat when this row starts a new page.
+	CellStyles               []CellStyle // Empty for tables with uniform default borders.
 	CellEdges                []int
 	RowHeight, CellPadding   float64 // Points. Negative row heights are exact.
 	Image                    officeart.Picture
 	ImageWidth, ImageHeight  float64
 	ImageStyle               PictureStyle
+}
+
+// CellStyle describes the printable appearance of a single table cell.
+type CellStyle struct {
+	Background                                           color.NRGBA
+	Top, Right, Bottom, Left                             ParagraphRule
+	Vertical                                             string
+	PaddingLeft, PaddingRight, PaddingTop, PaddingBottom float64
 }
 
 // LineHeight computes the advance at a resolved line size using the source's
@@ -65,6 +77,7 @@ func (b Block) LineHeight(size, fallback float64) float64 {
 // FontSizeRun ends at a UTF-8 byte offset in Block.Text. Zero size and
 // DefaultFont use the layout's defaults for the story.
 type FontSizeRun struct {
+	Link                            string         // Validated URL or #bookmark for this run.
 	Picture                         *InlinePicture // Takes the place of one object replacement character.
 	End                             int
 	Size                            float64

@@ -3,8 +3,8 @@
 package main
 
 import (
-	"bytes"
-	"io"
+	"context"
+	"errors"
 	"sync"
 	"syscall/js"
 
@@ -17,47 +17,49 @@ type fontSet map[string][]byte
 
 var documentFonts, substituteFonts fontSet
 
-func xmlFontPlan(inspect func(io.ReaderAt, int64) ([]string, error)) js.Func {
-	return officeFontPlan(func(src []byte) ([]string, error) { return inspect(bytes.NewReader(src), int64(len(src))) })
+func officeFontPlan(_ js.Value, args []js.Value) any {
+	if len(args) < 2 || len(args) > 3 || !isByteArray(args[0]) || args[1].Type() != js.TypeString ||
+		len(args) == 3 && args[2].Type() != js.TypeString {
+		return map[string]any{"error": "expected Office input bytes, format and optional password"}
+	}
+	size := args[0].Length()
+	if size < 1 || size > 64<<20 {
+		return map[string]any{"error": "Office input exceeds size limit"}
+	}
+	opts := docconvert.OfficeOptions{Format: args[1].String()}
+	if len(args) == 3 {
+		opts.ODF.Password = []byte(args[2].String())
+		defer clear(opts.ODF.Password)
+	}
+	source := make([]byte, size)
+	js.CopyBytesToGo(source, args[0])
+	names, err := docconvert.OfficeFontNames(context.Background(), source, opts)
+	if errors.Is(err, docconvert.ErrODFPassword) {
+		return map[string]any{"error": err.Error(), "code": "ODF_PASSWORD"}
+	}
+	if err != nil {
+		return map[string]any{"error": err.Error()}
+	}
+	families := make([]any, 0, len(names))
+	substitutes := make([]any, 0, 2)
+	seen := make(map[string]bool)
+	for _, name := range names {
+		families = append(families, name)
+		if substitute := docconvert.OfficeFontSubstitute(name); substitute != "" && !seen[substitute] {
+			substitutes = append(substitutes, substitute)
+			seen[substitute] = true
+		}
+	}
+	return map[string]any{"families": families, "substitutes": substitutes}
 }
 
-func officeFontPlan(inspect func([]byte) ([]string, error)) js.Func {
-	return js.FuncOf(func(_ js.Value, args []js.Value) any {
-		if len(args) != 1 || !isByteArray(args[0]) {
-			return map[string]any{"error": "expected Office input bytes"}
-		}
-		size := args[0].Length()
-		if size < 1 || size > 64<<20 {
-			return map[string]any{"error": "Office input exceeds size limit"}
-		}
-		source := make([]byte, size)
-		js.CopyBytesToGo(source, args[0])
-		names, err := inspect(source)
-		if err != nil {
-			return map[string]any{"error": err.Error()}
-		}
-		families := make([]any, 0, len(names))
-		substitutes := make([]any, 0, 2)
-		seen := make(map[string]bool)
-		for _, name := range names {
-			families = append(families, name)
-			if substitute := docconvert.DOCXSubstitute(name); substitute != "" && !seen[substitute] {
-				substitutes = append(substitutes, substitute)
-				seen[substitute] = true
-			}
-		}
-		return map[string]any{"families": families, "substitutes": substitutes}
-	})
-}
-
-// Older workers supply a single array containing all DOCX fonts. New
-// workers keep the shared catalog separate from built-in substitutes.
+// User-supplied fonts and bundled substitutes have separate lookup rules.
 func registerOfficeFonts(_ js.Value, args []js.Value) any {
-	if len(args) != 1 && len(args) != 2 {
+	if len(args) != 2 {
 		return map[string]any{"error": "expected Office font files"}
 	}
 	sets := [2]fontSet{make(fontSet), make(fontSet)}
-	remaining := docconvert.MaxDOCXFontBytes
+	remaining := docconvert.MaxOfficeFontBytes
 	for index, fontList := range args {
 		if !fontList.InstanceOf(js.Global().Get("Array")) {
 			return map[string]any{"error": "expected an array of Office font files"}
@@ -69,7 +71,7 @@ func registerOfficeFonts(_ js.Value, args []js.Value) any {
 			}
 			data := make([]byte, input.Length())
 			remaining -= js.CopyBytesToGo(data, input)
-			names, style, err := docconvert.DOCXFontMetadata(data)
+			names, style, err := docconvert.OfficeFontMetadata(data)
 			if err != nil {
 				return map[string]any{"error": err.Error()}
 			}
@@ -94,8 +96,8 @@ func (fonts fontSet) resolve(name, style string) []byte {
 
 // A worker with a font loader can suspend conversion while the font is
 // fetched. Return to the JS event loop before waiting for the response.
-// Older workers without the loader still expect a synchronous result.
-func officeTask(run func(docconvert.DOCXFontResolver, []js.Value) any) js.Func {
+// Standalone WASM users may omit the optional bold font loader.
+func officeTask(run func(docconvert.OfficeFontResolver, []js.Value) any) js.Func {
 	return js.FuncOf(func(_ js.Value, args []js.Value) any {
 		load := js.Global().Get("cupsWebLoadCJKBold")
 		if load.Type() != js.TypeFunction {
@@ -150,7 +152,7 @@ func fetchCJKBold(load js.Value) []byte {
 	return officefont.Unpack(data)
 }
 
-func officeConverter(font []byte, resolve docconvert.DOCXFontResolver) *docconvert.OfficeConverter {
+func officeConverter(font []byte, resolve docconvert.OfficeFontResolver) *docconvert.OfficeConverter {
 	return docconvert.NewOfficeConverterWithFallbackFontPath(font, "/cups-web-office.ttf", "/cups-web-fallback.ttf").
-		WithDOCXFonts(documentFonts.resolve).WithOfficeSubstitutes(resolve)
+		WithOfficeFonts(documentFonts.resolve).WithOfficeSubstitutes(resolve)
 }

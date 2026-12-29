@@ -1,6 +1,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"flag"
 	"fmt"
@@ -22,11 +23,7 @@ const (
 	kindJPEG
 )
 
-const supportedInputs = "doc docx xls xlsx ppt pptx ofd txt png jpg jpeg"
-
-var officeFormats = map[string]bool{
-	"doc": true, "docx": true, "xls": true, "xlsx": true, "ppt": true, "pptx": true,
-}
+const supportedInputs = "doc docx xls xlsx ppt pptx odt ods odp ofd txt png jpg jpeg"
 
 type input struct {
 	path   string
@@ -41,6 +38,7 @@ type convertOptions struct {
 	dpi           int
 	quiet         bool
 	converter     *docconvert.OfficeConverter
+	odf           docconvert.ODFOptions
 }
 
 // job is one output PDF. Only PNG scans share an output.
@@ -55,6 +53,9 @@ func convertCommand(args []string) error {
 	fontPath := fs.String("font", "", "TrueType font for Chinese fallback (default: the first usable system font)")
 	paper := fs.String("paper", "A4", "paper size for text files: "+paperList)
 	dpi := fs.Int("dpi", 300, "resolution that sets the page size of PNG files")
+	passwordStdin := fs.Bool("password-stdin", false, "read an OpenDocument password from standard input")
+	notes := fs.Bool("notes", false, "include ODP speaker notes")
+	hidden := fs.Bool("hidden-slides", false, "include hidden ODP slides")
 	quiet := fs.Bool("q", false, "do not print layout warnings")
 	if err := parseFlags(fs, args); err != nil {
 		return err
@@ -94,6 +95,19 @@ func convertCommand(args []string) error {
 		dpi:    *dpi,
 		quiet:  *quiet,
 	}
+	opts.odf.IncludeHiddenSlides = *hidden
+	opts.odf.IncludeNotes = *notes
+	if *passwordStdin {
+		data, err := io.ReadAll(io.LimitReader(os.Stdin, 4097))
+		defer clear(data)
+		if err != nil {
+			return err
+		}
+		if len(data) > 4096 {
+			return usageError("OpenDocument password exceeds input limit")
+		}
+		opts.odf.Password = bytes.TrimRight(data, "\r\n")
+	}
 	// Office and text conversion cannot run without a font. OFD, PNG and
 	// JPEG inputs work without one unless -font asks for a specific font.
 	needsFont := *fontPath != ""
@@ -126,7 +140,7 @@ func convertCommand(args []string) error {
 func classifyInput(path string) (input, error) {
 	ext := strings.ToLower(strings.TrimPrefix(filepath.Ext(path), "."))
 	switch {
-	case officeFormats[ext]:
+	case docconvert.IsOfficeFormat(ext):
 		return input{path: path, kind: kindOffice, format: ext}, nil
 	case ext == "ofd":
 		return input{path: path, kind: kindOFD, format: ext}, nil
@@ -253,7 +267,7 @@ func runJob(opts convertOptions, job job) error {
 
 func convertOffice(opts convertOptions, in input, output string) error {
 	return convertFile(in.path, output, func(src *os.File, size int64, dst io.Writer) error {
-		warnings, missingFonts, err := opts.converter.ConvertNamedReport(opts.ctx, src, size, dst, in.format, filepath.Base(in.path))
+		warnings, missingFonts, err := opts.converter.ConvertWithOptions(opts.ctx, src, size, dst, docconvert.OfficeOptions{Format: in.format, Filename: filepath.Base(in.path), ODF: opts.odf})
 		if err != nil {
 			return err
 		}

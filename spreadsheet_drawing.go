@@ -65,6 +65,7 @@ type sheetDrawingProperties struct {
 }
 
 type worksheetMarkupDrawing struct {
+	paint   func(*layout, chartRect, float64) error
 	shape   pptShape
 	files   map[string]*zip.File
 	targets map[string]packageTarget
@@ -180,6 +181,9 @@ func readSheetDrawings(ctx context.Context, files map[string]*zip.File, book *ex
 }
 
 func (l *layout) drawWorksheetMarkup(object worksheetMarkupDrawing, rect chartRect, scale float64) error {
+	if object.paint != nil {
+		return object.paint(l, rect, scale)
+	}
 	var coords pptTransform
 	if object.shape.Transform != nil {
 		coords = *object.shape.Transform
@@ -227,7 +231,11 @@ func (a sheetDrawingAnchor) worksheetAnchor(book *excelize.File, sheet string, m
 			return sheetplot.ChartAnchor{}, ErrInvalidOfficeDocument
 		}
 	}
-	columnSize := func(index int) (float64, error) { return (sheetColumnMetrics{}).points(book, sheet, index) }
+	metrics := sheetColumnMetrics{}
+	if metadata.columnMetrics.defaultPoints > 0 {
+		metrics = metadata.columnMetrics
+	}
+	columnSize := func(index int) (float64, error) { return metrics.points(book, sheet, index) }
 	rowSize := func(index int) (float64, error) { return metadata.rowHeight(book, sheet, index) }
 	var result sheetplot.ChartAnchor
 	var err error

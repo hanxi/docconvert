@@ -119,6 +119,12 @@ func (l *layout) renderLegacyWord(sections []legacydoc.Section, totalPages int) 
 			number++
 			isFirst := first
 			first = false
+			if c := section.Background; c.A != 0 {
+				l.pdf.SaveGraphicsState()
+				l.pdf.SetFillColor(c.R, c.G, c.B)
+				l.pdf.RectFromUpperLeftWithStyle(0, 0, l.width, l.height, "F")
+				l.pdf.RestoreGraphicsState()
+			}
 			if err := l.renderWordFurniture(section, isFirst, number, totalPages, &foreground); err != nil {
 				return err
 			}
@@ -230,11 +236,19 @@ func (l *layout) renderLegacyWord(sections []legacydoc.Section, totalPages int) 
 					}
 				}
 			}
+			if len(p.Bookmarks) > 0 {
+				y := l.pdf.GetY()
+				l.pdf.SetY(l.y)
+				for _, bookmark := range p.Bookmarks {
+					l.pdf.SetAnchor(bookmark)
+				}
+				l.pdf.SetY(y)
+			}
 			var err error
 			if !p.Image.Empty() {
 				err = l.legacyWordPicture(p)
 			} else if len(p.Cells) != 0 {
-				err = l.drawWordBodyRow(p)
+				err = notes.drawWordBodyRow(p)
 			} else if len(p.Notes) != 0 {
 				err = notes.paragraph(p)
 				l.y += p.AfterSpacing

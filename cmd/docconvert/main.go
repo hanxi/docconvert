@@ -33,7 +33,7 @@ const usageText = `Usage:
   docconvert reverse-even [flags] <in> <out>   Reverse even pages for manual duplex
   docconvert version                           Print the version
 
-Convertible formats: doc docx xls xlsx ppt pptx ofd txt png jpg jpeg
+Convertible formats: doc docx xls xlsx ppt pptx odt ods odp ofd txt png jpg jpeg
 
 Office, text and watermark conversion need a TrueType font with Chinese
 glyphs. A system font is used unless -font PATH is given.

@@ -42,7 +42,14 @@ const (
 	NotoSansSCBold
 )
 
+// DocumentFont starts the per-document range. Each face reserves the low
+// two bits for bold and italic, in the same order as the built-in families.
+const DocumentFont FontFace = 64
+
 func (f FontFace) Bold() bool {
+	if f >= DocumentFont {
+		return f&1 != 0
+	}
 	switch f {
 	case DejaVuSansBold, DejaVuSansBoldOblique, DomitianBold, DomitianBoldItalic,
 		HerosCondensedBold, HerosCondensedBoldItalic, LiberationSerifBold, LiberationSerifBoldItalic,

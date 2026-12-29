@@ -18,24 +18,24 @@ import (
 func TestXLSXRunFamilyAndStyleOverrides(t *testing.T) {
 	base := &excelize.Font{Family: "Calibri Light", Bold: true}
 	var run xlsxRichRun
-	if got := run.face(base); got != legacydoc.CarlitoBold {
+	if got := run.face(nil, base); got != legacydoc.CarlitoBold {
 		t.Errorf("inherited bold = %v", got)
 	}
 	run.Style.Italic = &xlsxRunFlag{}
 	run.Style.Family.Name = "Cambria"
-	if got := run.face(base); got != legacydoc.CaladeaBoldItalic {
+	if got := run.face(nil, base); got != legacydoc.CaladeaBoldItalic {
 		t.Errorf("overridden font and italic = %v", got)
 	}
 	run.Style.Bold = &xlsxRunFlag{Value: "0"}
-	if got := run.face(base); got != legacydoc.CaladeaItalic {
+	if got := run.face(nil, base); got != legacydoc.CaladeaItalic {
 		t.Errorf("disabled bold = %v", got)
 	}
 	run.Style.Family.Name = "Arial"
-	if got := run.face(base); got != legacydoc.LiberationSansItalic {
+	if got := run.face(nil, base); got != legacydoc.LiberationSansItalic {
 		t.Errorf("Arial italic = %v", got)
 	}
 	run.Style.Family.Name = "Unknown"
-	if got := run.face(base); got != legacydoc.DejaVuSansOblique {
+	if got := run.face(nil, base); got != legacydoc.DejaVuSansOblique {
 		t.Errorf("unknown italic = %v", got)
 	}
 }

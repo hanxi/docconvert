@@ -163,16 +163,16 @@ func (c *OfficeConverter) composeSourcePDF(ctx context.Context, input Compositio
 	}
 	var output bytes.Buffer
 	reader := bytes.NewReader(input.Data)
-	switch input.Format {
-	case "pdf":
+	switch {
+	case input.Format == "pdf":
 		return input.Data, false, nil
-	case "ofd":
+	case input.Format == "ofd":
 		_, err := ConvertOFDWithFallbackFont(ctx, reader, int64(len(input.Data)), &output, c.font)
 		return output.Bytes(), false, err
-	case "image":
+	case input.Format == "image":
 		err := ComposeImagePDF(ctx, input.Data, card, &output)
 		return output.Bytes(), false, err
-	case "doc", "docx", "xls", "xlsx", "ppt", "pptx":
+	case IsOfficeFormat(input.Format):
 		warnings, err := c.ConvertNamed(ctx, reader, int64(len(input.Data)), &output, input.Format, input.Filename)
 		if err != nil {
 			return nil, false, err

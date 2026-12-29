@@ -21,6 +21,7 @@ type wordRunText struct {
 }
 
 type wordTextStyle struct {
+	link                            string
 	foreground, highlight           color.NRGBA
 	effects                         legacydoc.TextEffects
 	underline, strike, doubleStrike bool
@@ -51,7 +52,7 @@ type wordRunBuilder struct {
 }
 
 func (b *wordRunBuilder) useWordStyle(run legacydoc.FontSizeRun) {
-	b.wordTextStyle = wordTextStyle{foreground: run.Foreground, highlight: run.Highlight, underline: run.Underline,
+	b.wordTextStyle = wordTextStyle{link: run.Link, foreground: run.Foreground, highlight: run.Highlight, underline: run.Underline,
 		strike: run.Strike, doubleStrike: run.DoubleStrike, spacing: run.Spacing, effects: run.Effects}
 	b.ignoreLineHeight, b.script, b.smallCaps = run.IgnoreLineHeight, run.Script, run.SmallCaps
 }
@@ -282,6 +283,13 @@ func (l *layout) drawWordRunLine(line wordRunLine, x, y, width, height float64, 
 		}
 		if err := l.setWordFont(fragment.face, fragment.size); err != nil {
 			return err
+		}
+		if fragment.link != "" && fragment.advance > 0 {
+			if anchor, ok := strings.CutPrefix(fragment.link, "#"); ok {
+				l.pdf.AddInternalLink(anchor, x, y, fragment.advance, height)
+			} else {
+				l.pdf.AddExternalLink(fragment.link, x, y, fragment.advance, height)
+			}
 		}
 		if c := fragment.highlight; c.A != 0 && fragment.advance > 0 {
 			l.pdf.SaveGraphicsState()

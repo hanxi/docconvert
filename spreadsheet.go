@@ -252,29 +252,7 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 	if err := iter.Error(); err != nil {
 		return err
 	}
-	otherDrawings := len(metadata.pictures) + len(metadata.shapes) + len(metadata.markupDrawings)
-	drawings := make([]worksheetDrawing, 0, len(metadata.charts)+otherDrawings)
-	drawings = append(drawings, metadata.markupDrawings...)
-	for i := range metadata.charts {
-		chart := &metadata.charts[i]
-		order := i
-		if otherDrawings != 0 {
-			order = chart.DrawOrder
-		}
-		drawings = append(drawings, worksheetDrawing{anchor: chart.Anchor, chart: chart, order: order})
-	}
-	for i := range metadata.pictures {
-		picture := &metadata.pictures[i]
-		drawings = append(drawings, worksheetDrawing{anchor: &picture.Anchor, picture: picture, order: picture.DrawOrder})
-	}
-	for i := range metadata.shapes {
-		shape := &metadata.shapes[i]
-		drawings = append(drawings, worksheetDrawing{anchor: &shape.Anchor, shape: shape, order: shape.DrawOrder})
-	}
-	for _, drawing := range drawings {
-		cells := drawingCells(drawing.anchor)
-		metadata.cols, metadata.rows = max(metadata.cols, cells.right), max(metadata.rows, cells.bottom)
-	}
+	drawings := metadata.collectDrawings()
 	areas, automaticArea, err := sheetPrintAreas(book, name, rows, metadata)
 	if err != nil {
 		return err
@@ -287,7 +265,7 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 	if err != nil {
 		return err
 	}
-	if metadata.xlsx && print.AdjustTo != nil {
+	if metadata.modern && print.AdjustTo != nil {
 		metadata.printScale = int(*print.AdjustTo)
 	}
 	paper := print.Size
@@ -310,7 +288,7 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 		return ErrInvalidOfficeDocument
 	}
 	centerHorizontally := margins.Horizontally != nil && *margins.Horizontally
-	if metadata.xlsx {
+	if metadata.modern {
 		normal, err := book.GetStyle(0)
 		if err != nil {
 			return err
@@ -369,28 +347,79 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 	if print.FitToHeight != nil {
 		fit.height = *print.FitToHeight
 	}
+	sheet.merges, err = workbookMerges(book, name)
+	if err != nil {
+		return err
+	}
+	return sheet.print(sheetPrintOptions{
+		areas: areas, automaticArea: automaticArea, titleRows: titleRows, titleCols: titleCols,
+		centerHorizontally: centerHorizontally, fitToPage: fitToPage, fit: fit,
+		overThenDown: print.PageOrder != nil && *print.PageOrder == "overThenDown",
+	}, budget)
+}
+
+func (metadata *sheetPrintData) collectDrawings() []worksheetDrawing {
+	otherDrawings := len(metadata.pictures) + len(metadata.shapes) + len(metadata.markupDrawings)
+	drawings := make([]worksheetDrawing, 0, len(metadata.charts)+otherDrawings)
+	drawings = append(drawings, metadata.markupDrawings...)
+	for i := range metadata.charts {
+		chart := &metadata.charts[i]
+		order := i
+		if otherDrawings != 0 {
+			order = chart.DrawOrder
+		}
+		drawings = append(drawings, worksheetDrawing{anchor: chart.Anchor, chart: chart, order: order})
+	}
+	for i := range metadata.pictures {
+		picture := &metadata.pictures[i]
+		drawings = append(drawings, worksheetDrawing{anchor: &picture.Anchor, picture: picture, order: picture.DrawOrder})
+	}
+	for i := range metadata.shapes {
+		shape := &metadata.shapes[i]
+		drawings = append(drawings, worksheetDrawing{anchor: &shape.Anchor, shape: shape, order: shape.DrawOrder})
+	}
+	for _, drawing := range drawings {
+		cells := drawingCells(drawing.anchor)
+		metadata.cols, metadata.rows = max(metadata.cols, cells.right), max(metadata.rows, cells.bottom)
+	}
+	return drawings
+}
+
+// The planner consumes worksheet geometry, not OOXML page settings.
+// ODF can supply physical dimensions and ranges without writing an XLSX file.
+type sheetPrintOptions struct {
+	areas                                                      []cellRange
+	titleRows, titleCols                                       sheetBand
+	fit                                                        sheetFitPages
+	automaticArea, fitToPage, centerHorizontally, overThenDown bool
+}
+
+func (sheet sheetPagination) print(opts sheetPrintOptions, budget *int) error {
+	l := sheet.l
+	var err error
+	titleRows, titleCols := opts.titleRows, opts.titleCols
 	type areaPlan struct {
 		layout      sheetPagination
 		pages       []sheetPage
 		top, bottom float64
 	}
 	top, bottom := l.top, l.bottom
-	plans := make([]areaPlan, 0, len(areas))
+	plans := make([]areaPlan, 0, len(opts.areas))
 	total := 0
-	for _, area := range areas {
+	for _, area := range opts.areas {
 		if titleRows.first > 0 && titleRows.first < area.top && area.top <= titleRows.last {
 			area.top = titleRows.first
 		}
 		l.top, l.bottom = top, bottom
 		part := sheet
-		if automaticArea && area.right < excelize.MaxColumns {
+		if opts.automaticArea && area.right < excelize.MaxColumns {
 			part.automaticAreaRight = area.right
 		}
 		var pages []sheetPage
-		if fitToPage {
-			pages, err = part.fitPages(area, titleRows, titleCols, centerHorizontally, fit, budget)
+		if opts.fitToPage {
+			pages, err = part.fitPages(area, titleRows, titleCols, opts.centerHorizontally, opts.fit, budget)
 		} else {
-			pages, err = part.preparePages(area, titleRows, titleCols, centerHorizontally, 0, budget)
+			pages, err = part.preparePages(area, titleRows, titleCols, opts.centerHorizontally, 0, budget)
 		}
 		if err != nil {
 			return err
@@ -401,11 +430,10 @@ func (l *layout) sheet(book *excelize.File, name, label, filename string, metada
 		}
 		plans = append(plans, areaPlan{layout: part, pages: pages, top: l.top, bottom: l.bottom})
 	}
-	overThenDown := print.PageOrder != nil && *print.PageOrder == "overThenDown"
 	printed := 0
 	for _, plan := range plans {
 		l.top, l.bottom = plan.top, plan.bottom
-		if err := plan.layout.draw(plan.pages, overThenDown, printed, total); err != nil {
+		if err := plan.layout.draw(plan.pages, opts.overThenDown, printed, total); err != nil {
 			return err
 		}
 		printed += len(plan.pages)
@@ -432,6 +460,8 @@ func (l *layout) sheetDigitWidth(size float64) (float64, error) {
 }
 
 type sheetColumnMetrics struct {
+	pointWidths           []float64
+	defaultPoints         float64
 	legacy                legacyxls.ColumnWidths
 	digitWidth            float64
 	defaultPadding        float64
@@ -442,6 +472,15 @@ type sheetColumnMetrics struct {
 }
 
 func (m sheetColumnMetrics) points(book *excelize.File, sheet string, column int) (float64, error) {
+	if m.defaultPoints > 0 {
+		if column < 1 || column > excelize.MaxColumns {
+			return 0, ErrInvalidOfficeDocument
+		}
+		if column <= len(m.pointWidths) {
+			return m.pointWidths[column-1], nil
+		}
+		return m.defaultPoints, nil
+	}
 	name, err := excelize.ColumnNumberToName(column)
 	if err != nil {
 		return 0, err
@@ -560,12 +599,12 @@ type sheetMerge struct {
 	centerAcross    bool
 }
 
-func sheetMerges(book *excelize.File, name string, area cellRange, strictRows bool, gap sheetBand, centerAcross []cellRange) (map[int]map[int]sheetMerge, error) {
+func workbookMerges(book *excelize.File, name string) ([]cellRange, error) {
 	merges, err := book.GetMergeCells(name, true)
 	if err != nil {
 		return nil, err
 	}
-	ranges := make([]cellRange, 0, len(merges)+len(centerAcross))
+	ranges := make([]cellRange, 0, len(merges))
 	for _, item := range merges {
 		r, err := readRange(item.GetStartAxis() + ":" + item.GetEndAxis())
 		if err != nil {
@@ -573,7 +612,11 @@ func sheetMerges(book *excelize.File, name string, area cellRange, strictRows bo
 		}
 		ranges = append(ranges, r)
 	}
-	ranges = append(ranges, centerAcross...)
+	return ranges, nil
+}
+
+func sheetMerges(merges []cellRange, area cellRange, strictRows bool, gap sheetBand, centerAcross []cellRange) (map[int]map[int]sheetMerge, error) {
+	ranges := append(merges, centerAcross...)
 	rows := make(map[int]map[int]sheetMerge)
 	for i, r := range ranges {
 		across := i >= len(merges)
@@ -625,6 +668,7 @@ type sheetPrintData struct {
 	cols, rows         int
 	hiddenRows         map[int]bool
 	rowHeights         map[int]float64
+	optimalRows        map[int]bool
 	defaultRowHeight   float64
 	missing            map[int]bool
 	formulaCells       map[int]bool
@@ -639,7 +683,7 @@ type sheetPrintData struct {
 	markupDrawings     []worksheetDrawing
 	printGridlines     bool
 	printHeadings      bool
-	xlsx               bool
+	modern             bool
 	printScale         int
 	earlyBIFF          bool
 	legacyBandFontSize float64
@@ -693,18 +737,7 @@ func workbookParts(ctx context.Context, files map[string]*zip.File) (map[string]
 }
 
 func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File, styles map[int]xlsxCellPrintStyle, sharedRich map[int][]xlsxRichRun) (sheetPrintData, error) {
-	data := sheetPrintData{missing: make(map[int]bool), hiddenRows: make(map[int]bool), xlsx: styles != nil}
-	if data.xlsx {
-		data.styles = styles
-		data.cellStyles = make(map[int]int)
-		data.displayNumbers = make(map[int]string)
-		data.rowHeights = make(map[int]float64)
-		data.cellFormats = make(map[int]biff.CellFormat)
-		data.cellColors = make(map[int][3]uint8)
-		data.cellFills = make(map[int]color.NRGBA)
-		data.formulaCells = make(map[int]bool)
-		data.richCells = make(map[int]xlsxRichCell)
-	}
+	data := newSheetPrintData(styles)
 	if file == nil {
 		return data, ErrInvalidOfficeDocument
 	}
@@ -715,7 +748,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 	defer reader.Close()
 	decoder := xml.NewDecoder(contextReader{ctx, reader})
 	date1904 := false
-	if data.xlsx {
+	if data.modern {
 		props, err := book.GetWorkbookProps()
 		if err != nil {
 			return data, err
@@ -741,7 +774,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 		}
 		switch start.Name.Local {
 		case "conditionalFormatting":
-			if data.xlsx {
+			if data.modern {
 				var rule sheetConditionalFormatting
 				if err := decoder.DecodeElement(&rule, &start); err != nil {
 					return data, err
@@ -796,7 +829,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 			data.printHeadings = options.Headings
 			data.printGridlines = options.GridLines && (options.GridLinesSet == nil || *options.GridLinesSet)
 		case "sheetFormatPr":
-			if data.xlsx {
+			if data.modern {
 				for _, attr := range start.Attr {
 					switch attr.Name.Local {
 					case "defaultRowHeight":
@@ -808,7 +841,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				}
 			}
 		case "col":
-			if data.xlsx {
+			if data.modern {
 				var column struct {
 					First int      `xml:"min,attr"`
 					Last  int      `xml:"max,attr"`
@@ -839,7 +872,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				}
 			}
 		case "mergeCell":
-			if data.xlsx {
+			if data.modern {
 				for _, attr := range start.Attr {
 					if attr.Name.Local != "ref" {
 						continue
@@ -880,7 +913,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				if hidden {
 					data.hiddenRows[row] = true
 				}
-				if data.xlsx && height > 0 {
+				if data.modern && height > 0 {
 					data.rowHeights[row] = height
 				}
 			}
@@ -901,7 +934,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 				return data, err
 			}
 			hasContent := cell.Value != nil || cell.Formula != nil || cell.Inline != nil
-			if cell.Address == "" || (!hasContent && (!data.xlsx || cell.Style == nil)) {
+			if cell.Address == "" || (!hasContent && (!data.modern || cell.Style == nil)) {
 				continue
 			}
 			col, row, err := excelize.CellNameToCoordinates(cell.Address)
@@ -915,7 +948,7 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 			if cell.Formula != nil && (cell.Value == nil || (*cell.Value == "" && cell.Type != "str")) {
 				data.missing[index] = true
 			}
-			if data.xlsx {
+			if data.modern {
 				if cell.Formula != nil {
 					data.formulaCells[index] = true
 				}
@@ -1013,4 +1046,20 @@ func readSheetPrintData(ctx context.Context, file *zip.File, book *excelize.File
 			}
 		}
 	}
+}
+
+func newSheetPrintData(styles map[int]xlsxCellPrintStyle) sheetPrintData {
+	data := sheetPrintData{missing: make(map[int]bool), hiddenRows: make(map[int]bool), modern: styles != nil}
+	if data.modern {
+		data.styles = styles
+		data.cellStyles = make(map[int]int)
+		data.displayNumbers = make(map[int]string)
+		data.rowHeights = make(map[int]float64)
+		data.cellFormats = make(map[int]biff.CellFormat)
+		data.cellColors = make(map[int][3]uint8)
+		data.cellFills = make(map[int]color.NRGBA)
+		data.formulaCells = make(map[int]bool)
+		data.richCells = make(map[int]xlsxRichCell)
+	}
+	return data
 }

@@ -485,3 +485,17 @@ func utf16BE(s string) []byte {
 	}
 	return out
 }
+
+func TestOpenDocumentCLI(t *testing.T) {
+	withoutSystemFonts(t)
+	for format, pages := range map[string]int{"odt": 1, "ods": 1, "odp": 2} {
+		t.Run(format, func(t *testing.T) {
+			output := filepath.Join(t.TempDir(), "report.pdf")
+			file := filepath.Join("..", "..", "testdata", "office", "sample."+format)
+			if code := run([]string{"convert", "-font", testFont(t), "-o", output, file}); code != 0 {
+				t.Fatalf("exit %d", code)
+			}
+			assertPDF(t, output, pages)
+		})
+	}
+}

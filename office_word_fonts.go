@@ -66,7 +66,7 @@ func officeTextFace(family string, bold, italic bool) legacydoc.FontFace {
 	case "courier new", "liberation mono":
 		return legacydoc.LiberationMono + variant
 	}
-	switch DOCXSubstitute(family) {
+	switch OfficeFontSubstitute(family) {
 	case "Carlito":
 		return legacydoc.Carlito + variant
 	case "Caladea":

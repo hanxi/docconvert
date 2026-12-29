@@ -33,8 +33,9 @@ const (
 )
 
 type layout struct {
+	documentFaces            *documentFaces
 	slideFooters             legacySlideFooters
-	resolveFont              DOCXFontResolver
+	resolveFont              OfficeFontResolver
 	substituteFonts          map[legacydoc.FontFace]officeFont
 	ctx                      context.Context
 	pdf                      gopdf.GoPdf
