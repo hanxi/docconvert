@@ -16,6 +16,8 @@ docconvert 是用于 Go 服务端和浏览器 WebAssembly 的文档转换库，�
 
 原生与 WASM 同时使用 `-tags minimal_fonts` 可移除 Office 与 OFD 的可选字体集。调用方需提供覆盖所需字符的常规 TrueType 字体，DOCX 与 OpenDocument 可通过 `WithOfficeFonts` 匹配指定字体。浏览器 worker 通过 `cupsWebMinimalFonts` 判断是否只挂载常规兜底字体。默认构建仍使用完整字体集，保留针对特定字形、字重和分页的回归基准。
 
+DOCX 转换通过 `WithOfficeFonts` 获取文档指定的字体。`WithDOCXGlyphFallback` 可提供额外的候选字族及缺字回调。预检为缺失字符选择可用字形，渲染时复用同一份字体数据。回调最多报告 32 个不同字符，文档指定但不可用的字体仍单独报告。
+
 ```sh
 go test ./...
 GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm

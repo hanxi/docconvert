@@ -33,6 +33,7 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 			return fmt.Errorf("load application fallback font: %w", err)
 		}
 	}
+	glyphs := wordGlyphs{seen: make(map[rune]bool), fonts: make(map[rune][]byte)}
 	vectors := make(map[string][]byte)
 	vectorBudget := 128 << 20
 	for name, file := range files {
@@ -53,7 +54,7 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 			(strings.HasPrefix(name, "word/") && strings.HasSuffix(name, ".xml") &&
 				(strings.HasPrefix(name, "word/header") || strings.HasPrefix(name, "word/footer") ||
 					name == "word/footnotes.xml" || name == "word/endnotes.xml")):
-			if err := checkWordXML(ctx, file, face, fallbackFace, report.warnings); err != nil {
+			if err := checkWordXML(ctx, file, face, fallbackFace, report.warnings, &glyphs); err != nil {
 				return err
 			}
 		}
@@ -85,8 +86,18 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 	}
 	defer closeItalic()
 
-	return docx.ConvertReaderContext(ctx, src, size, contextWriter{ctx, dst}, docx.Options{
-		VectorImages:        vectors,
+	if err := c.matchWordGlyphs(ctx, src, size, &glyphs); err != nil {
+		return err
+	}
+	err = docx.ConvertReaderContext(ctx, src, size, contextWriter{ctx, dst}, docx.Options{
+		VectorImages: vectors,
+		GlyphFonts:   glyphs.fonts,
+		UnavailableGlyph: func(ch rune) {
+			if glyphs.fonts[ch] != nil {
+				delete(glyphs.fonts, ch)
+				glyphs.missing = append(glyphs.missing, ch)
+			}
+		},
 		FontRegular:         name,
 		FontBold:            boldName,
 		FontItalic:          italicName,
@@ -98,6 +109,13 @@ func (c *OfficeConverter) renderDOCX(ctx context.Context, src io.ReaderAt, size 
 		// tells the caller which families to install for a faithful layout.
 		MissingFonts: report.addMissingFonts,
 	})
+	if len(glyphs.missing) > 0 {
+		report.warnings[OfficeMissingGlyphs] = true
+		if c.reportGlyphs != nil {
+			c.reportGlyphs(string(glyphs.missing[:min(32, len(glyphs.missing))]))
+		}
+	}
+	return err
 }
 
 func wordImage(ctx context.Context, file *zip.File, font []byte, warnings map[OfficeWarning]bool) ([]byte, error) {
@@ -129,7 +147,7 @@ func wordImage(ctx context.Context, file *zip.File, font []byte, warnings map[Of
 	return picture.Vector, nil
 }
 
-func checkWordXML(ctx context.Context, file *zip.File, font, fallback *sfnt.Font, warnings map[OfficeWarning]bool) error {
+func checkWordXML(ctx context.Context, file *zip.File, font, fallback *sfnt.Font, warnings map[OfficeWarning]bool, glyphs *wordGlyphs) error {
 	r, err := file.Open()
 	if err != nil {
 		return err
@@ -163,7 +181,8 @@ func checkWordXML(ctx context.Context, file *zip.File, font, fallback *sfnt.Font
 			if err := decoder.DecodeElement(&value, &start); err != nil {
 				return err
 			}
-			if warnings[OfficeMissingGlyphs] {
+			if len(glyphs.missing) >= 4096 {
+				warnings[OfficeMissingGlyphs] = true
 				continue
 			}
 			// 与渲染层 rewriteMissingGlyphs 同一道规则：所有字体都没有字形、
@@ -177,11 +196,18 @@ func checkWordXML(ctx context.Context, file *zip.File, font, fallback *sfnt.Font
 				return err == nil && glyph != 0
 			}
 			for _, r := range value {
-				if _, ok := docx.CompatGlyph(r, covered); covered(r) || ok {
+				// Join controls affect shaping but have no visible glyph.
+				if r == '\u200c' || r == '\u200d' || covered(r) || glyphs.seen[r] {
 					continue
 				}
-				warnings[OfficeMissingGlyphs] = true
-				break
+				if _, ok := docx.CompatGlyph(r, covered); ok {
+					continue
+				}
+				if len(glyphs.missing) >= 4096 {
+					warnings[OfficeMissingGlyphs] = true
+					break
+				}
+				glyphs.need(r)
 			}
 		}
 	}

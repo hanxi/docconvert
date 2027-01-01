@@ -87,6 +87,8 @@ type OfficeConverter struct {
 	fontFallbackPath string
 	loadFont         func() (*gopdf.FontContainer, error)
 	namedFonts       OfficeFontResolver
+	glyphFamilies    func() []string
+	reportGlyphs     func(string)
 	substituteFonts  OfficeFontResolver
 }
 

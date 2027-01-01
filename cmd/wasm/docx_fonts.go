@@ -5,6 +5,8 @@ package main
 import (
 	"context"
 	"errors"
+	"slices"
+	"strings"
 	"sync"
 	"syscall/js"
 
@@ -85,6 +87,16 @@ func registerOfficeFonts(_ js.Value, args []js.Value) any {
 	}
 	documentFonts, substituteFonts = sets[0], sets[1]
 	return nil
+}
+
+func (fonts fontSet) families() []string {
+	names := make([]string, 0, len(fonts))
+	for key := range fonts {
+		name, _, _ := strings.Cut(key, "\x00")
+		names = append(names, name)
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
 }
 
 func (fonts fontSet) resolve(name, style string) []byte {

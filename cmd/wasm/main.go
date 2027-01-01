@@ -160,7 +160,8 @@ func convertOffice(resolve docconvert.OfficeFontResolver, args []js.Value) any {
 	js.CopyBytesToGo(source, args[0])
 	js.CopyBytesToGo(font, args[2])
 
-	converter := officeConverter(font, resolve)
+	var missingGlyphs string
+	converter := officeConverter(font, resolve).WithDOCXGlyphFallback(documentFonts.families, func(chars string) { missingGlyphs = chars })
 	var output bytes.Buffer
 	filename := ""
 	if len(args) >= 4 {
@@ -177,6 +178,9 @@ func convertOffice(resolve docconvert.OfficeFontResolver, args []js.Value) any {
 	}
 	if err != nil {
 		return map[string]any{"error": err.Error()}
+	}
+	if missingGlyphs != "" {
+		return map[string]any{"error": "office conversion requires review: missing_glyphs", "code": "MISSING_GLYPHS", "missingGlyphs": missingGlyphs, "missingFonts": toJSArray(missingFonts)}
 	}
 	result := documentResult(output.Bytes(), 0)
 	for _, warning := range warnings {

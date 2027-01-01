@@ -16,6 +16,8 @@ Use `ScanPNGsToPDF` to embed scanned PNGs losslessly in order. Each page uses it
 
 Pass `-tags minimal_fonts` to both native and WASM builds to omit the optional Office and OFD font sets. Supply a regular TrueType face with the needed characters and use `WithOfficeFonts` for named DOCX and OpenDocument faces. The worker checks `cupsWebMinimalFonts` and mounts only the regular fallback. The default build retains the original font-specific layout and style regressions.
 
+DOCX conversion uses `WithOfficeFonts` for named fonts. Use `WithDOCXGlyphFallback` to provide additional family names and a callback for up to 32 distinct missing characters. The renderer uses the same font data that passed glyph checks. Missing document families are reported separately.
+
 ```sh
 go test ./...
 GOOS=js GOARCH=wasm go build -o docconvert.wasm ./cmd/wasm
