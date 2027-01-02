@@ -23,6 +23,8 @@ OpenDocument input uses packaged XML, embedded TrueType fonts and static resourc
 | OFD | Documents without embedded fonts may use substitutes. The page can retain the appearance of embedded glyphs without Unicode mappings. Text search covers the mapped characters. |
 | PDF repair | Adobe-GB1 font replacement covers a subset of encodings and glyphs. This repair path returns an error for missing substitute glyphs, uncovered encodings, forms, optional content layers, or annotation appearances that require inspection. WinAnsi replacement has gaps for symbolic fonts and unrecognized glyphs. |
 
+PPTX groups use local coordinates. The renderer infers eighth-point or twip units from both axes in WPS exports and preserves nested scaling. Down and right arrows support shaft and head adjustments. Wingdings 3 U+F022 and Wingdings 2 U+F0D0 use → and × as visual substitutes. When subscript glyphs are missing, the renderer lowers and scales ordinary digits.
+
 Use the Office `layout_changed` warning to identify files for layout review. Spreadsheets may also report `missing_formula_result`, some presentations may report `external_images`, and unavailable glyphs can produce `missing_glyphs`.
 
 ## Fixtures to revisit

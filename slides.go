@@ -44,6 +44,7 @@ type pptTransform struct {
 }
 
 type pptRunStyle struct {
+	Symbol    pptTypeface `xml:"sym"`
 	Latin     pptTypeface `xml:"latin"`
 	Underline string      `xml:"u,attr"`
 	Hyperlink *struct{}   `xml:"hlinkClick"`
@@ -79,7 +80,8 @@ type pptShape struct {
 	Placeholder        *pptPlaceholder   `xml:"nvSpPr>nvPr>ph"`
 	ListStyle          pptListStyle      `xml:"txBody>lstStyle"`
 	Geometry           struct {
-		Form string `xml:"prst,attr"`
+		Form   string     `xml:"prst,attr"`
+		Guides []pptGuide `xml:"avLst>gd"`
 	} `xml:"spPr>prstGeom"`
 	Fill      *pptPaint    `xml:"spPr>solidFill"`
 	NoFill    *struct{}    `xml:"spPr>noFill"`
@@ -107,6 +109,14 @@ func (shape *pptShape) resolveText(number int) {
 			run := &paragraph.Runs[j]
 			if run.XMLName.Local == "fld" && strings.EqualFold(run.FieldType, "slidenum") {
 				run.Text = strconv.Itoa(number)
+			}
+			// Resolve private-use glyphs only for the declared symbol font.
+			// Use common Unicode equivalents covered by the fallback fonts.
+			switch strings.ToLower(cmp.Or(run.Properties.Symbol.Name, paragraph.Style.Default.Symbol.Name)) {
+			case "wingdings 3":
+				run.Text = strings.ReplaceAll(run.Text, "\uf022", "→")
+			case "wingdings 2":
+				run.Text = strings.ReplaceAll(run.Text, "\uf0d0", "×")
 			}
 			if cmp.Or(run.Properties.Caps, paragraph.Style.Default.Caps) == "all" {
 				run.Text = strings.ToUpper(run.Text)
@@ -360,32 +370,52 @@ func (l *layout) pptLayer(page *pptPage, layer *pptLayer, inherited bool) error 
 	decoder := xml.NewDecoder(bytes.NewReader(layer.Tree.Body))
 	fallbackY := l.height * .09
 	return l.pptShapes(decoder, page, layer.targets, &fallbackY, 0, pptPlacement{
-		points: slidegeom.Translate(0, 0), sx: 1, sy: 1,
+		points: slidegeom.Translate(0, 0), sx: 1, sy: 1, units: emuPerPoint,
 	}, inherited)
 }
 
 type pptPlacement struct {
+	units           float64 // coordinate units per point in this group
 	points          slidegeom.Matrix
 	sx, sy, degrees float64
 	flipH, flipV    bool
 }
 
-func (t pptTransform) box() slidegeom.Rect {
+func (p pptPlacement) box(t pptTransform) slidegeom.Rect {
 	return slidegeom.Rect{
-		X: float64(t.Offset.X) / emuPerPoint, Y: float64(t.Offset.Y) / emuPerPoint,
-		W: float64(t.Extent.Width) / emuPerPoint, H: float64(t.Extent.Height) / emuPerPoint,
+		X: float64(t.Offset.X) / p.units, Y: float64(t.Offset.Y) / p.units,
+		W: float64(t.Extent.Width) / p.units, H: float64(t.Extent.Height) / p.units,
 	}
+}
+
+// WPS sometimes stores both the child rectangle and all its members in
+// eighths of a point or twips. Treating those as EMU scales the stroke,
+// text and form padding by hundreds of times. Require agreement on both
+// axes, allowing resized groups. The residual scale still maps the exact
+// child rectangle onto the parent, including nonuniform resizing.
+func (p pptPlacement) childUnits(box slidegeom.Rect, child sizeEMU) float64 {
+	if child.Width == 0 || child.Height == 0 || box.W == 0 || box.H == 0 {
+		return p.units
+	}
+	x, y := float64(child.Width)/box.W, float64(child.Height)/box.H
+	for _, unit := range []float64{8, 20, emuPerPoint} {
+		if min(x, y) >= unit/1.5 && max(x, y) <= unit*1.5 {
+			return unit
+		}
+	}
+	return p.units
 }
 
 func (t pptTransform) degrees() float64 { return float64(t.Rotate) / 60000 }
 
 func (p pptPlacement) group(t pptTransform) (pptPlacement, error) {
-	box := t.box()
+	box := p.box(t)
 	if box.W < 0 || box.H < 0 || t.ChildExtent.Width < 0 || t.ChildExtent.Height < 0 {
 		return pptPlacement{}, ErrInvalidOfficeDocument
 	}
 	sx, sy := 1.0, 1.0
-	cw, ch := float64(t.ChildExtent.Width)/emuPerPoint, float64(t.ChildExtent.Height)/emuPerPoint
+	units := p.childUnits(box, t.ChildExtent)
+	cw, ch := float64(t.ChildExtent.Width)/units, float64(t.ChildExtent.Height)/units
 	if cw != 0 {
 		sx = box.W / cw
 	}
@@ -394,7 +424,8 @@ func (p pptPlacement) group(t pptTransform) (pptPlacement, error) {
 	}
 	matrix := slidegeom.Around(box.X+box.W/2, box.Y+box.H/2, cw, ch, sx, sy, t.degrees(), t.FlipH, t.FlipV)
 	return pptPlacement{
-		points: p.points.Then(matrix.Then(slidegeom.Translate(-float64(t.ChildOffset.X)/emuPerPoint, -float64(t.ChildOffset.Y)/emuPerPoint))),
+		units:  units,
+		points: p.points.Then(matrix.Then(slidegeom.Translate(-float64(t.ChildOffset.X)/units, -float64(t.ChildOffset.Y)/units))),
 		sx:     p.sx * sx, sy: p.sy * sy, degrees: p.degrees + t.degrees(),
 		flipH: p.flipH != t.FlipH, flipV: p.flipV != t.FlipV,
 	}, nil
@@ -530,7 +561,7 @@ func (l *layout) pptChart(frame pptGraphicFrame, placement pptPlacement, targets
 	if err != nil {
 		return fmt.Errorf("%s: %w", part, err)
 	}
-	box := frame.Transform.box()
+	box := placement.box(frame.Transform)
 	return l.drawSlideShape(placement.shapeMatrix(box, frame.Transform), box.W, box.H, 1, func(layer *layout, x, y float64) error {
 		return layer.sheetChart(chart, chartRect{x: x, y: y, w: box.W, h: box.H}, 1, chartLabelBounds{x, x + box.W})
 	})
@@ -546,7 +577,7 @@ func (l *layout) pptElement(shape pptShape, targets map[string]packageTarget, fi
 	if shape.Transform != nil {
 		coords = *shape.Transform
 	}
-	box := coords.box()
+	box := placement.box(coords)
 	if box.W < 0 || box.H < 0 {
 		return ErrInvalidOfficeDocument
 	}
@@ -633,7 +664,7 @@ func (l *layout) pptArtwork(shape pptShape, targets map[string]packageTarget, fi
 		}
 		body, size := paragraph.text()
 		lineHeight := size * 1.25
-		if hasGothicText(body) {
+		if hasGothicText(body) || strings.ContainsAny(body, "₀₁₂₃₄₅₆₇₈₉") {
 			var err error
 			top, err = l.pptParagraphWithFallback(body, x+4, top, w-8, y+h, size, lineHeight)
 			if err != nil {

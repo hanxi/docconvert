@@ -143,13 +143,13 @@ func (l *layout) measurePPTStyledParagraph(p pptParagraph, width, firstWidth flo
 }
 
 func (l *layout) appendPPTText(styled *wordRunBuilder, text, body string, offset int, size float64, face legacydoc.FontFace) error {
-	if face != legacydoc.DefaultFont {
-		return l.appendWordText(styled, text, size, face)
-	}
 	start := 0
 	for i, r := range text {
 		selected := l.slideGlyphFace(body, offset+i, r, face)
-		if selected == face {
+		// A minimal-font build may have no face with subscript digits.
+		// Preserve the chemical formula by typesetting a lowered digit.
+		subscript := r >= '₀' && r <= '₉' && !l.hasSlideGlyph(face, r)
+		if selected == face && !subscript {
 			continue
 		}
 		if i > start {
@@ -157,15 +157,33 @@ func (l *layout) appendPPTText(styled *wordRunBuilder, text, body string, offset
 				return err
 			}
 		}
-		if err := l.appendWordText(styled, "’", size, selected); err != nil {
+		value := string(r)
+		previousScript := styled.script
+		if subscript {
+			value = string('0' + (r - '₀'))
+			styled.script = 2
+		}
+		err := l.appendWordText(styled, value, size, selected)
+		styled.script = previousScript
+		if err != nil {
 			return err
 		}
-		start = i + len("’")
+		start = i + utf8.RuneLen(r)
 	}
 	if start == len(text) {
 		return nil
 	}
 	return l.appendWordText(styled, text[start:], size, face)
+}
+
+func (l *layout) hasSlideGlyph(face legacydoc.FontFace, r rune) bool {
+	if metrics, err := l.officeFontMetrics(face); err == nil {
+		if glyph, err := metrics.GlyphIndex(nil, r); err == nil && glyph != 0 {
+			return true
+		}
+	}
+	_, ok := l.officeGlyphFallback(r)
+	return ok
 }
 
 // The bundled CJK font draws U+2019 with a full-em advance. Use a proportional
@@ -362,7 +380,7 @@ func (l *layout) drawPPTTextFrame(frame *pptTextFrame, x, y, w, h float64, ancho
 
 func (l *layout) measurePPTParagraph(body string, size, width float64) ([]wordRunLine, error) {
 	var styled wordRunBuilder
-	if err := l.appendWordText(&styled, body, size, legacydoc.DefaultFont); err != nil {
+	if err := l.appendPPTText(&styled, body, body, 0, size, legacydoc.DefaultFont); err != nil {
 		return nil, err
 	}
 	return l.wordRunLines(styled.text(size), width)

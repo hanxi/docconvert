@@ -159,7 +159,7 @@ func (l *layout) pptShapeFill(shape pptShape, targets map[string]packageTarget, 
 	case "ellipse":
 		l.pdf.ClipPolygon(slideEllipsePoints(x, y, w, h))
 	default:
-		points := pptPolygon(shape.Geometry.Form, x, y, w, h)
+		points := pptPolygon(shape.Geometry.Form, x, y, w, h, shape.Geometry.Guides...)
 		if len(points) == 0 {
 			return nil
 		}

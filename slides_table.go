@@ -118,7 +118,7 @@ func (l *layout) pptTable(frame pptGraphicFrame, placement pptPlacement, style *
 	if rowCount > 8192/colCount {
 		return ErrOfficeTooLarge
 	}
-	box := frame.Transform.box()
+	box := placement.box(frame.Transform)
 	if box.W < 0 || box.H < 0 {
 		return ErrInvalidOfficeDocument
 	}

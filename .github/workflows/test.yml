@@ -15,9 +15,14 @@ jobs:
           go-version-file: go.mod
       - name: Format
         run: test -z "$(gofmt -l .)"
+      - name: Keep format free of rendering dependencies
+        run: |
+          deps=$(go list -deps -f '{{if and (not .Standard) (ne .ImportPath "github.com/hanxi/docconvert/format")}}{{.ImportPath}}{{end}}' ./format)
+          if [ -n "$deps" ]; then echo "$deps"; exit 1; fi
       - run: go test ./...
       # The released command is built with minimal_fonts.
       - run: go test -tags minimal_fonts ./cmd/docconvert
+      - run: go test -tags minimal_fonts -run ^TestPPTXSubscriptFallback$ .
       - run: GOOS=js GOARCH=wasm go build -o "$RUNNER_TEMP/docconvert.wasm" ./cmd/wasm
       - name: Cross-compile the command line tool
         run: |

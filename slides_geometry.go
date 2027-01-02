@@ -5,6 +5,7 @@ import (
 	"fmt"
 	"math"
 	"strconv"
+	"strings"
 
 	"github.com/hanxi/docconvert/internal/legacyppt"
 	"github.com/hanxi/docconvert/internal/slidegeom"
@@ -78,16 +79,51 @@ func (geometry *pptCustomGeometry) paths() ([]slidegeom.Path, error) {
 	return paths, nil
 }
 
-func pptPolygon(form string, x, y, w, h float64) []gopdf.Point {
+type pptGuide struct {
+	Name    string `xml:"name,attr"`
+	Formula string `xml:"fmla,attr"`
+}
+
+func pptPolygon(form string, x, y, w, h float64, guides ...pptGuide) []gopdf.Point {
 	switch form {
 	case "roundRect":
 		return slideRoundRectanglePoints(x, y, w, h)
 	case "triangle", "flowChartExtract":
 		return []gopdf.Point{{X: x + w/2, Y: y}, {X: x + w, Y: y + h}, {X: x, Y: y + h}}
-	case "rightArrow":
-		neck := x + w - min(w, h)/2
-		return []gopdf.Point{{X: x, Y: y + h/4}, {X: neck, Y: y + h/4}, {X: neck, Y: y}, {X: x + w, Y: y + h/2},
-			{X: neck, Y: y + h}, {X: neck, Y: y + 3*h/4}, {X: x, Y: y + 3*h/4}}
+	case "rightArrow", "downArrow":
+		// Draw along the positive X axis and transpose for a downward arrow.
+		if form == "downArrow" {
+			w, h = h, w
+		}
+		shaft, head := 0.5, 0.5
+		for _, g := range guides {
+			value, ok := strings.CutPrefix(g.Formula, "val ")
+			if !ok {
+				continue
+			}
+			n, err := strconv.ParseInt(value, 10, 32)
+			if err != nil {
+				continue
+			}
+			ratio := max(0, float64(n)/100000)
+			switch g.Name {
+			case "adj1":
+				shaft = min(1, ratio)
+			case "adj2":
+				head = ratio
+			}
+		}
+		neck := max(0, w-min(w, h)*head)
+		inset := h * (1 - shaft) / 2
+		pts := []gopdf.Point{{X: 0, Y: inset}, {X: neck, Y: inset}, {X: neck, Y: 0}, {X: w, Y: h / 2}, {X: neck, Y: h}, {X: neck, Y: h - inset}, {X: 0, Y: h - inset}}
+		for i := range pts {
+			if form == "downArrow" {
+				pts[i].X, pts[i].Y = pts[i].Y, pts[i].X
+			}
+			pts[i].X += x
+			pts[i].Y += y
+		}
+		return pts
 	case "diamond":
 		return []gopdf.Point{{X: x + w/2, Y: y}, {X: x + w, Y: y + h/2}, {X: x + w/2, Y: y + h}, {X: x, Y: y + h/2}}
 	case "flowChartDelay":
@@ -227,7 +263,7 @@ func (l *layout) pptGeometry(shape pptShape, x, y, w, h float64, grouped bool, t
 	if form == "" && shape.Placeholder != nil {
 		form = "rect"
 	}
-	points := pptPolygon(form, x, y, w, h)
+	points := pptPolygon(form, x, y, w, h, shape.Geometry.Guides...)
 	if grouped && len(points) == 0 && form != "" && form != "rect" && form != "ellipse" && form != "sun" {
 		return fmt.Errorf("unsupported PowerPoint group shape %q", form)
 	}
