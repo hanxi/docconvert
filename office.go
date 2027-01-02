@@ -11,8 +11,8 @@ import (
 	"strings"
 	"sync"
 
+	officeformat "github.com/hanxi/docconvert/format"
 	"github.com/hanxi/docconvert/internal/legacyxls"
-	"github.com/hanxi/docconvert/internal/odf"
 	"github.com/signintech/gopdf"
 )
 
@@ -141,15 +141,7 @@ func (c *OfficeConverter) ConvertNamedReport(ctx context.Context, src io.ReaderA
 // IsOfficeFormat is shared by upload filters, the CLI, and composition.
 // format may include the leading period of a filename extension.
 func IsOfficeFormat(format string) bool {
-	return isOfficeFormat(strings.ToLower(strings.TrimPrefix(format, ".")))
-}
-
-func isOfficeFormat(format string) bool {
-	switch format {
-	case "doc", "docx", "xls", "xlsx", "ppt", "pptx":
-		return true
-	}
-	return odf.Supports(format)
+	return officeformat.IsOfficeFormat(format)
 }
 
 // OfficeOptions describes one conversion, including the original display name.
@@ -172,10 +164,10 @@ func (c *OfficeConverter) ConvertWithOptions(ctx context.Context, src io.ReaderA
 		return nil, nil, ErrOfficeTooLarge
 	}
 
-	format = strings.ToLower(strings.TrimPrefix(format, "."))
-	if !isOfficeFormat(format) {
+	if !IsOfficeFormat(format) {
 		return nil, nil, ErrUnsupportedOffice
 	}
+	format = strings.ToLower(strings.TrimPrefix(format, "."))
 	var legacyWorkbook *legacyxls.Workbook
 	if format == "xls" || format == "doc" || format == "ppt" {
 		content, err := io.ReadAll(contextReader{ctx, io.NewSectionReader(src, 0, size)})

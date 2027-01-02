@@ -13,10 +13,12 @@ import (
 	"errors"
 	"io"
 	"strconv"
+
+	"github.com/hanxi/docconvert/format"
 )
 
 var (
-	ErrPassword   = errors.New("OpenDocument password required or incorrect")
+	ErrPassword   = format.ErrODFPassword
 	ErrEncryption = errors.New("unsupported OpenDocument encryption")
 )
 

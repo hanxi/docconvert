@@ -12,6 +12,8 @@ docconvert 是用于 Go 服务端和浏览器 WebAssembly 的文档转换库，�
 
 需要 Go 1.26.1 或更新版本。Go 项目可通过 `go get github.com/hanxi/docconvert` 添加依赖，并导入 `github.com/hanxi/docconvert`。
 
+只需识别 Office 扩展名或判断 OpenDocument 密码错误时，导入仅依赖标准库的 `github.com/hanxi/docconvert/format`。使用 `format.IsOfficeFormat(".ODT")` 和 `errors.Is(err, format.ErrODFPassword)`，无需链接转换器或字体。根包原有的同名接口继续可用。
+
 使用 `ScanPNGsToPDF` 将多张扫描 PNG 按顺序无损嵌入 PDF。每页按其像素尺寸和扫描 DPI 计算纸张大小。单页仍可调用 `ScanPNGToPDF`。
 
 原生与 WASM 同时使用 `-tags minimal_fonts` 可移除 Office 与 OFD 的可选字体集。调用方需提供覆盖所需字符的常规 TrueType 字体，DOCX 与 OpenDocument 可通过 `WithOfficeFonts` 匹配指定字体。浏览器 worker 通过 `cupsWebMinimalFonts` 判断是否只挂载常规兜底字体。默认构建仍使用完整字体集，保留针对特定字形、字重和分页的回归基准。

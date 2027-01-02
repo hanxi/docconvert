@@ -12,6 +12,8 @@ See [format compatibility and known limitations](docs/en/format-compatibility.md
 
 Go 1.26.1 or later is required. To use the library, run `go get github.com/hanxi/docconvert` and import `github.com/hanxi/docconvert`.
 
+For Office extension checks and OpenDocument password errors, import `github.com/hanxi/docconvert/format`. Use `format.IsOfficeFormat(".ODT")` and `errors.Is(err, format.ErrODFPassword)`. This package uses only the standard library and links no renderers or fonts. The existing root package API remains available.
+
 Use `ScanPNGsToPDF` to embed scanned PNGs losslessly in order. Each page uses its own pixel dimensions and the scan DPI to determine its physical size. `ScanPNGToPDF` remains available for a single page.
 
 Pass `-tags minimal_fonts` to both native and WASM builds to omit the optional Office and OFD font sets. Supply a regular TrueType face with the needed characters and use `WithOfficeFonts` for named DOCX and OpenDocument faces. The worker checks `cupsWebMinimalFonts` and mounts only the regular fallback. The default build retains the original font-specific layout and style regressions.
